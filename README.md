@@ -10,7 +10,7 @@ Open the options with `/imob` or the spyglass button by your minimap. A Titan Pa
 
 ## Status
 
-Test build — 0.1.0 is the first build, out for live testing.
+Test build — 0.1.1 is the current build, out for live testing.
 
 ## Changelog
 

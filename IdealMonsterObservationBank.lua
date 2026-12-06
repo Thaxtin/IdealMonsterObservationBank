@@ -5,15 +5,22 @@
 -- banked facts show in the mob's tooltip. Sharing (opt-in only) swaps
 -- deposits with group and guild members running IMOB, so a player's
 -- IMOB bank can know a mob before they have ever met it.
--- 0.1.0: FIRST TEST BUILD. Collection (sightings, combat-log fight
--- facts, loot), tooltip display with tick-box control, first-run
--- pop-up, options panel with the bank-statement header, spyglass
--- minimap button, Titan Panel feed, and the in-game sharing sync are
--- all in. Fields the client gives no reliable signal for (a mob
--- fleeing, outside its emote) exist in the data but are never faked.
+-- 0.1.0: FIRST TEST BUILD. Collection (sightings, fight facts,
+-- loot), tooltip display with tick-box control, first-run pop-up,
+-- options panel with the bank-statement header, spyglass minimap
+-- button, Titan Panel feed, and the in-game sharing sync are all in.
+-- Fields the client gives no reliable signal for (a mob fleeing,
+-- outside its emote) exist in the data but are never faked.
+-- 0.1.1: LOAD FIX. v0.1.0 died on load on the real client: the
+-- modern combat log registration is a forbidden action here, and
+-- GameTooltip:HookScript throws mid-file, aborting the main chunk
+-- before the slash command registered (Jason's BugGrabber,
+-- 2026-12-06). Fight facts now come from the combat CHAT events,
+-- the tooltip is hooked by SetScript chaining (MobInfo2's legacy
+-- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.0"
+local VERSION = "0.1.1"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -101,6 +108,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.1.1", "Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides." },
   { "0.1.0", "First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen." },
 }
 
@@ -227,11 +235,9 @@ end
 -- count only from real fights. Mob facts only — nothing about the
 -- player or their character is ever recorded.
 -- ------------------------------------------------------------------
-local guidToName = {}       -- unit GUID -> mob name, learned from sightings
-local playerGUID = nil
 local lastKillName, lastKillAt = nil, 0
-local lastSkinAt = 0        -- when the player last finished Skinning
-local lastPlayerCast = nil  -- player's in-flight cast name (for Skinning)
+local lastSkinAt = 0        -- when the player's Skinning cast last ended
+local lastPlayerCast = nil  -- player's in-flight cast name, polled (Skinning)
 local lastSightGUID, lastSightAt = nil, 0
 local combatTarget = nil    -- { name=..., guid=... } current fight target
 
@@ -283,10 +289,6 @@ local function RecordSighting(unit)
   local hp = UnitHealthMax and UnitHealthMax(unit) or nil
   if type(hp) == "number" and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
     rec.hpMax = hp changed = true
-  end
-  if UnitGUID then
-    local guid = UnitGUID(unit)
-    if guid then guidToName[guid] = name end
   end
   if isNew then
     BumpDeposit(rec)
@@ -340,111 +342,349 @@ local FEAR_SPELLS = {
   ["Intimidating Shout"] = true, ["Scare Beast"] = true,
 }
 
-local NPC_FLAG = 0x00000800 -- COMBATLOG_OBJECT_TYPE_NPC
-local function IsNPC(flags)
-  if type(flags) ~= "number" then return false end
-  if bit and bit.band then return bit.band(flags, NPC_FLAG) ~= 0 end
-  if math.floor(flags / NPC_FLAG) % 2 == 1 then return true end
-  return false
-end
+-- ------------------------------------------------------------------
+-- Fight facts (0.1.1 rewrite). v0.1.0 read the modern combat log
+-- (COMBAT_LOG_EVENT_UNFILTERED) and the UNIT_SPELLCAST events; on
+-- this client registering the combat log is a FORBIDDEN action and
+-- the build died on load (Jason's BugGrabber, 2026-12-06 — the
+-- IPROBE API re-research had flagged exactly this claim). Fight
+-- facts now come from the combat CHAT events, the
+-- CHAT_MSG_COMBAT_* / CHAT_MSG_SPELL_* family: the surface
+-- MobInfo2's original design was built on, and one this client
+-- provably feeds (ForeverDungeonJournal's run log reads the same
+-- family, UNITDIESOTHER / SELFKILLOTHER included). Messages are
+-- parsed with patterns built at load from the client's own
+-- GlobalStrings format strings; every lookup is guarded, so a
+-- string this client does not carry simply retires its parser and
+-- the field it fed stays unpopulated — never faked. Attribution is
+-- by mob NAME (the bank is name-keyed) and a fact is banked only
+-- for a mob already in the bank from a sighting, the same
+-- discipline the combat-log path used.
+-- ------------------------------------------------------------------
+local fightSeen = {}  -- mob name -> GetTime() a parsed fight line last named it
+local killStamp = {}  -- mob name -> GetTime() of the kill already credited
 
-local function RecForGUID(guid, create)
-  local name = guid and guidToName[guid] or nil
-  if not name then return nil end
-  return GetRecord(name, create)
-end
-
-local function OnCombatLog()
-  if not CombatLogGetCurrentEventInfo then return end
-  local ok, ts, sub, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags, _,
-    a12, a13, a14, a15 = pcall(CombatLogGetCurrentEventInfo)
-  if not ok or not sub then return end
-
-  if sub == "UNIT_DIED" then
-    local rec = RecForGUID(dstGUID, false)
-    if rec then
-      rec.kills = rec.kills + 1
-      lastKillName, lastKillAt = rec.name, GetTime and GetTime() or 0
-      BumpDeposit(rec)
-    end
-    return
-  end
-
-  -- Mob acting (source is an NPC we have seen).
-  if srcGUID and srcGUID ~= playerGUID and IsNPC(srcFlags) then
-    local rec = RecForGUID(srcGUID, false)
-    if rec then
-      if sub == "SPELL_CAST_START" or sub == "SPELL_CAST_SUCCESS" then
-        local spell = a13 -- spellName
-        if type(spell) == "string" and spell ~= "" and not rec.casts[spell] then
-          rec.casts[spell] = true
-          rec.styles.cast = true
-          MarkDirty(rec)
-        end
-      elseif sub == "SWING_DAMAGE" or sub == "SWING_MISSED" then
-        if not rec.styles.melee then rec.styles.melee = true MarkDirty(rec) end
-      elseif sub == "RANGE_DAMAGE" or sub == "RANGE_MISSED" then
-        if not rec.styles.ranged then rec.styles.ranged = true MarkDirty(rec) end
-      elseif sub == "SPELL_HEAL" then
-        -- a mob healing itself: its own mark, beyond its cast list
-        if dstGUID == srcGUID and not rec.flags.selfHeal then
-          rec.flags.selfHeal = true MarkDirty(rec)
-        end
-      elseif sub == "SPELL_AURA_APPLIED" then
-        local spell = a13
-        if type(spell) == "string" and
-          (spell:find("Enrage", 1, true) or spell:find("Frenzy", 1, true)) then
-          if not rec.flags.enrage then rec.flags.enrage = true MarkDirty(rec) end
-        end
-      end
-      -- Damage the mob deals to the player: how hard it hits.
-      if dstGUID == playerGUID and
-        (sub == "SWING_DAMAGE" or sub == "RANGE_DAMAGE" or sub == "SPELL_DAMAGE") then
-        -- swing damage carries its amount first; spell/ranged damage
-        -- carries spell id, name and school before the amount
-        local amount = (sub == "SWING_DAMAGE") and a12 or a15
-        if type(amount) == "number" and amount > 0 then
-          if not rec.dmgMin or amount < rec.dmgMin then rec.dmgMin = amount MarkDirty(rec) end
-          if not rec.dmgMax or amount > rec.dmgMax then rec.dmgMax = amount MarkDirty(rec) end
-        end
-      end
-    end
-  end
-
-  -- Immunity: a player's stun/fear spell bouncing off a mob.
-  if sub == "SPELL_MISSED" and dstGUID and IsNPC(dstFlags) then
-    local spell, missType = a13, a15
-    if missType == "IMMUNE" and type(spell) == "string" then
-      local rec = RecForGUID(dstGUID, false)
-      if rec then
-        if STUN_SPELLS[spell] and not rec.flags.immStun then
-          rec.flags.immStun = true MarkDirty(rec)
-        elseif FEAR_SPELLS[spell] and not rec.flags.immFear then
-          rec.flags.immFear = true MarkDirty(rec)
-        end
-      end
-    end
+local function NoteFight(name)
+  if type(name) == "string" and name ~= "" then
+    fightSeen[name] = GetTime and GetTime() or 0
   end
 end
 
--- Fallback cast watching for clients without a combat log feed:
--- the current target's casts, via UNIT_SPELLCAST events.
-local function OnUnitSpellcast(unit)
-  if not unit then return end
-  if UnitIsPlayer and UnitIsPlayer(unit) then return end
-  local name = UnitName and UnitName(unit) or nil
-  if not name then return end
+-- Credit a kill once: the death line and the XP line for the same
+-- kill can both arrive, so a 5-second stamp keeps them from
+-- double-counting (counts sit underneath the data; they must stay
+-- honest). Also feeds loot attribution (most recent kill).
+local function CreditKill(name)
   local rec = GetRecord(name, false)
   if not rec then return end
-  local spell = nil
-  if UnitCastingInfo then
-    local ok, s = pcall(UnitCastingInfo, unit)
-    if ok then spell = s end
+  local now = GetTime and GetTime() or 0
+  if killStamp[name] and (now - killStamp[name]) < 5 then return end
+  killStamp[name] = now
+  rec.kills = rec.kills + 1
+  lastKillName, lastKillAt = name, now
+  if combatTarget and combatTarget.name == name then combatTarget = nil end
+  BumpDeposit(rec)
+end
+
+-- Build a Lua pattern from a client format string ("%s hits %s for
+-- %d."), tolerating positional placeholders ("%1$s"). Returns nil
+-- for a missing/empty string — that parser then never runs.
+local S_MARK, D_MARK = string.char(1), string.char(2)
+local function FmtPattern(fmt)
+  if type(fmt) ~= "string" or fmt == "" then return nil end
+  local p = fmt:gsub("%%%d+%$s", S_MARK):gsub("%%%d+%$d", D_MARK)
+  p = p:gsub("%%s", S_MARK):gsub("%%d", D_MARK)
+  p = p:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
+  p = p:gsub(S_MARK, "(.+)"):gsub(D_MARK, "(%d+)")
+  return "^" .. p .. "$"
+end
+
+local PAT = {}
+do
+  local function add(key, globalName)
+    local pat = FmtPattern(_G[globalName])
+    if pat then PAT[key] = pat end
   end
-  if type(spell) == "string" and spell ~= "" and not rec.casts[spell] then
+  add("castStart", "SPELLCASTOTHERSTART")     -- "%s begins to cast %s."
+  add("castGo", "SPELLCASTGOOTHER")           -- "%s casts %s."
+  add("performStart", "SPELLPERFORMOTHERSTART")
+  add("performGo", "SPELLPERFORMGOOTHER")
+  add("hit", "COMBATHITOTHER")
+  add("hitCrit", "COMBATHITCRITOTHER")
+  add("hitSchool", "COMBATHITSCHOOLOTHER")
+  add("hitCritSchool", "COMBATHITCRITSCHOOLOTHER")
+  add("miss", "MISSEDOTHER")
+  add("spellHit", "SPELLLOGOTHER")
+  add("spellCrit", "SPELLLOGCRITOTHER")
+  add("spellSchool", "SPELLLOGSCHOOLOTHER")
+  add("spellCritSchool", "SPELLLOGCRITSCHOOLOTHER")
+  add("heal", "SPELLHEALOTHER")
+  add("healCrit", "SPELLHEALCRITOTHER")
+  add("auraGain", "AURAGAINOTHER")            -- "%s gains %s."
+  add("dies", "UNITDIESOTHER")                -- "%s dies."
+  add("slain", "SELFKILLOTHER")               -- "You have slain %s!"
+  add("immuneOther", "SPELLIMMUNEOTHER")
+  add("immuneSelf", "SPELLIMMUNESELF")
+  add("selfHit", "COMBATHITSELF")
+  add("selfHitCrit", "COMBATHITCRITSELF")
+  add("selfSpell", "SPELLLOGSELF")
+  add("selfSpellCrit", "SPELLLOGCRITSELF")
+  add("selfSpellSchool", "SPELLLOGSCHOOLSELF")
+  add("selfSpellCritSchool", "SPELLLOGCRITSCHOOLSELF")
+end
+
+local function BankCast(rec, spell)
+  if type(spell) ~= "string" or spell == "" then return end
+  if not rec.casts[spell] then
     rec.casts[spell] = true
     rec.styles.cast = true
     MarkDirty(rec)
+  end
+  -- a cast named Enrage/Frenzy is also the enrage flag's evidence
+  if (spell:find("Enrage", 1, true) or spell:find("Frenzy", 1, true))
+    and not rec.flags.enrage then
+    rec.flags.enrage = true
+    MarkDirty(rec)
+  end
+end
+
+local function BankDamage(rec, amount)
+  amount = tonumber(amount)
+  if not amount or amount <= 0 then return end
+  if not rec.dmgMin or amount < rec.dmgMin then rec.dmgMin = amount MarkDirty(rec) end
+  if not rec.dmgMax or amount > rec.dmgMax then rec.dmgMax = amount MarkDirty(rec) end
+end
+
+local function ParseCastLine(msg)
+  for _, key in ipairs({ "castStart", "castGo", "performStart", "performGo" }) do
+    local pat = PAT[key]
+    if pat then
+      local who, spell = msg:match(pat)
+      if who and spell then
+        local rec = GetRecord(who, false)
+        if rec then BankCast(rec, spell) NoteFight(who) end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function ParseHealLine(msg)
+  for _, key in ipairs({ "heal", "healCrit" }) do
+    local pat = PAT[key]
+    if pat then
+      local caster, spell, target = msg:match(pat)
+      if caster and spell then
+        local rec = GetRecord(caster, false)
+        if rec then
+          BankCast(rec, spell)
+          NoteFight(caster)
+          -- a mob healing ITSELF: its own mark, beyond its cast list
+          if target == caster and not rec.flags.selfHeal then
+            rec.flags.selfHeal = true
+            MarkDirty(rec)
+          end
+        end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function ParseAuraLine(msg)
+  local pat = PAT.auraGain
+  if not pat then return false end
+  local who, aura = msg:match(pat)
+  if who and aura then
+    local rec = GetRecord(who, false)
+    if rec and (aura:find("Enrage", 1, true) or aura:find("Frenzy", 1, true))
+      and not rec.flags.enrage then
+      rec.flags.enrage = true
+      MarkDirty(rec)
+    end
+    return true
+  end
+  return false
+end
+
+-- A mob's spell landing: proof it has (and used) that spell. On the
+-- VS_SELF channel the amount is also "how hard it hits" evidence.
+local function ParseSpellHitLine(msg, vsSelf)
+  for _, key in ipairs({ "spellHit", "spellCrit", "spellSchool", "spellCritSchool" }) do
+    local pat = PAT[key]
+    if pat then
+      local who, spell, _, amount = msg:match(pat)
+      if who and spell and amount then
+        local rec = GetRecord(who, false)
+        if rec then
+          BankCast(rec, spell)
+          if vsSelf then BankDamage(rec, amount) end
+          NoteFight(who)
+        end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- A mob's swing landing (or missing): melee style; on the VS_SELF
+-- channel the amount is also "how hard it hits" evidence.
+local function ParseHitLine(msg, vsSelf)
+  for _, key in ipairs({ "hit", "hitCrit", "hitSchool", "hitCritSchool" }) do
+    local pat = PAT[key]
+    if pat then
+      local who, _, amount = msg:match(pat)
+      if who and amount then
+        local rec = GetRecord(who, false)
+        if rec then
+          if not rec.styles.melee then rec.styles.melee = true MarkDirty(rec) end
+          if vsSelf then BankDamage(rec, amount) end
+          NoteFight(who)
+        end
+        return true
+      end
+    end
+  end
+  local mpat = PAT.miss
+  if mpat then
+    local who = msg:match(mpat)
+    if who then
+      local rec = GetRecord(who, false)
+      if rec then
+        if not rec.styles.melee then rec.styles.melee = true MarkDirty(rec) end
+        NoteFight(who)
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- Any creature spell channel: cast lines ride the DAMAGE channels,
+-- heals and aura gains ride the BUFF channels, and a landed spell
+-- can ride any of them. Try each shape in turn.
+local function OnSpellChat(msg, vsSelf)
+  if ParseCastLine(msg) then return end
+  if ParseHealLine(msg) then return end
+  if ParseAuraLine(msg) then return end
+  ParseSpellHitLine(msg, vsSelf)
+end
+
+local function BankImmune(spell, targetName)
+  local rec = targetName and GetRecord(targetName, false) or nil
+  if not rec then return false end
+  if STUN_SPELLS[spell] and not rec.flags.immStun then
+    rec.flags.immStun = true MarkDirty(rec) return true
+  elseif FEAR_SPELLS[spell] and not rec.flags.immFear then
+    rec.flags.immFear = true MarkDirty(rec) return true
+  end
+  return false
+end
+
+-- The player's own spell lines (CHAT_MSG_SPELL_SELF_DAMAGE): the
+-- target side feeds fight attribution, and an "immune" result for a
+-- known stun/fear spell banks that immunity flag — the message
+-- states the immunity outright; it is never inferred.
+local function ParseSelfSpellLine(msg)
+  for _, key in ipairs({ "selfSpell", "selfSpellCrit", "selfSpellSchool", "selfSpellCritSchool" }) do
+    local pat = PAT[key]
+    if pat then
+      local _, target = msg:match(pat)
+      if target then NoteFight(target) return end
+    end
+  end
+  local pat = PAT.immuneSelf
+  if pat then
+    local spell, target = msg:match(pat)
+    if spell and target and BankImmune(spell, target) then return end
+  end
+  pat = PAT.immuneOther
+  if pat then
+    local _, spell, target = msg:match(pat)
+    if spell and target and BankImmune(spell, target) then return end
+  end
+  -- Loose fallback, held to a strict bar: the words "is immune",
+  -- one of the known stun/fear spell names, and a banked mob's name
+  -- must ALL appear in the one message.
+  if msg:find("is immune", 1, true) then
+    local spellFound = nil
+    for spell in pairs(STUN_SPELLS) do
+      if msg:find(spell, 1, true) then spellFound = spell break end
+    end
+    if not spellFound then
+      for spell in pairs(FEAR_SPELLS) do
+        if msg:find(spell, 1, true) then spellFound = spell break end
+      end
+    end
+    if spellFound then
+      local best = nil
+      for name in pairs(DB.mobs) do
+        if msg:find(name, 1, true) and (not best or #name > #best) then best = name end
+      end
+      if best then BankImmune(spellFound, best) end
+    end
+  end
+end
+
+-- The player's own swings (CHAT_MSG_COMBAT_SELF_HITS): the target
+-- side feeds fight attribution only.
+local function ParseSelfHitLine(msg)
+  for _, key in ipairs({ "selfHit", "selfHitCrit" }) do
+    local pat = PAT[key]
+    if pat then
+      local target = msg:match(pat)
+      if target then NoteFight(target) return end
+    end
+  end
+  local mpat = PAT.miss
+  if mpat then
+    local who, target = msg:match(mpat)
+    if who == "You" and target then NoteFight(target) end
+  end
+end
+
+-- Death lines (CHAT_MSG_COMBAT_HOSTILE_DEATH). "You have slain %s!"
+-- is the client's own words for OUR kill — credit it outright. A
+-- plain "%s dies." is credited only when a parsed fight line named
+-- that mob in the last minute (it was actually in a fight with us
+-- or our group), so a stranger's kill across the zone cannot
+-- inflate the counts.
+local function ParseDeathLine(msg)
+  local pat = PAT.slain
+  if pat then
+    local name = msg:match(pat)
+    if name then CreditKill(name) return end
+  end
+  pat = PAT.dies
+  if not pat then return end
+  local name = msg:match(pat)
+  if name and fightSeen[name] and ((GetTime() or 0) - fightSeen[name]) < 60 then
+    CreditKill(name)
+  end
+end
+
+-- Skinning detection without UNIT_SPELLCAST events (that family
+-- went out with the rest of the 0.1.0 wiring): the event frame's
+-- OnUpdate polls the player's cast bar a few times a second. When a
+-- "Skinning" cast ends, the stamp is set; OnLootOpened decides from
+-- the stamp, and an interrupted cast opens no loot window, so a
+-- stale stamp can only mislabel a loot window opened within
+-- seconds of it.
+local castPollAt = 0
+local function PollPlayerCast()
+  if not UnitCastingInfo then lastPlayerCast = nil return end
+  local ok, spell = pcall(UnitCastingInfo, "player")
+  if not ok then return end
+  if type(spell) == "string" and spell ~= "" then
+    lastPlayerCast = spell
+  elseif lastPlayerCast then
+    if lastPlayerCast == "Skinning" then
+      lastSkinAt = GetTime and GetTime() or 0
+    end
+    lastPlayerCast = nil
   end
 end
 
@@ -485,7 +725,7 @@ local function OnLootOpened()
   if changed then MarkDirty(rec) end
 end
 
--- Fleeing and help-calling have no combat-log signal in this client;
+-- Fleeing and help-calling have no combat-chat signal either;
 -- the one honest signal is the mob's own emote/yell text ("attempts
 -- to run away in fear", "calls for help"), matched against the mob
 -- being fought. Nothing else is ever treated as evidence of either.
@@ -608,6 +848,45 @@ local function AddBankLines(tooltip, unit)
     tooltip:AddLine(string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0), 0.6, 0.6, 0.6)
   end
   tooltip:Show()
+end
+
+-- Tooltip hook (0.1.1). v0.1.0 called GameTooltip:HookScript in the
+-- middle of the file, unguarded; on this client the method exists
+-- but THROWS (the IRS 1.6.2 lesson: plain frames expose HookScript
+-- and throw on it), the main chunk aborted at the hook, and
+-- everything below it — the event frame's handlers and the slash
+-- command — never ran (Jason's BugGrabber, 2026-12-06). The
+-- replacement is MobInfo2's legacy route: SetScript CHAINING. Save
+-- the current OnTooltipSetUnit / OnHide handlers, SetScript ours in
+-- their place, and call the saved ones first. The install is
+-- pcall'd, the callback body is pcall'd, and the call site is the
+-- LAST statement of this file — after the slash command and the
+-- event wiring — so a tooltip failure can never take the rest of
+-- the addon down again.
+local function InstallTooltipHook()
+  if not GameTooltip or type(GameTooltip.SetScript) ~= "function" then return end
+  if GameTooltip._imobHooked then return end
+  local ok = pcall(function()
+    local oldSetUnit = GameTooltip:GetScript("OnTooltipSetUnit")
+    GameTooltip:SetScript("OnTooltipSetUnit", function(self)
+      if oldSetUnit then pcall(oldSetUnit, self) end
+      pcall(function()
+        local _, unit = self:GetUnit()
+        if unit then
+          local rec = RecordSighting(unit)
+          AddBankLines(self, unit)
+          if rec then ScanBeastLore(unit, rec) end
+        end
+      end)
+    end)
+    local oldHide = GameTooltip:GetScript("OnHide")
+    GameTooltip:SetScript("OnHide", function(self)
+      if oldHide then pcall(oldHide, self) end
+      self._imobUnit = nil
+      self._imobDone = nil
+    end)
+  end)
+  if ok then GameTooltip._imobHooked = true end
 end
 
 -- ------------------------------------------------------------------
@@ -1303,27 +1582,36 @@ ev:RegisterEvent("CHAT_MSG_MONSTER_EMOTE")
 ev:RegisterEvent("CHAT_MSG_MONSTER_YELL")
 ev:RegisterEvent("CHAT_MSG_ADDON")
 ev:RegisterEvent("GROUP_ROSTER_UPDATE")
-pcall(ev.RegisterEvent, ev, "COMBAT_LOG_EVENT_UNFILTERED")
-pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_START")
-pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
 
-if GameTooltip and GameTooltip.HookScript then
-  GameTooltip:HookScript("OnTooltipSetUnit", function(self)
-    local _, unit = self:GetUnit()
-    if unit then
-      local rec = RecordSighting(unit)
-      AddBankLines(self, unit)
-      if rec then ScanBeastLore(unit, rec) end
-    end
-  end)
-  GameTooltip:HookScript("OnHide", function(self)
-    self._imobUnit = nil
-    self._imobDone = nil
-  end)
+-- Combat chat events (0.1.1): each registration is pcall'd on its
+-- own — an event name this client does not know must retire
+-- quietly, never take the frame (or the file) down with it.
+local COMBAT_CHAT_EVENTS = {
+  "CHAT_MSG_COMBAT_CREATURE_VS_SELF_HITS",
+  "CHAT_MSG_COMBAT_CREATURE_VS_SELF_MISSES",
+  "CHAT_MSG_COMBAT_CREATURE_VS_CREATURE_HITS",
+  "CHAT_MSG_COMBAT_CREATURE_VS_CREATURE_MISSES",
+  "CHAT_MSG_COMBAT_SELF_HITS",
+  "CHAT_MSG_COMBAT_HOSTILE_DEATH",
+  "CHAT_MSG_COMBAT_XP_GAIN",
+  "CHAT_MSG_SPELL_CREATURE_VS_SELF_DAMAGE",
+  "CHAT_MSG_SPELL_CREATURE_VS_PARTY_DAMAGE",
+  "CHAT_MSG_SPELL_CREATURE_VS_CREATURE_DAMAGE",
+  "CHAT_MSG_SPELL_CREATURE_VS_SELF_BUFF",
+  "CHAT_MSG_SPELL_CREATURE_VS_CREATURE_BUFF",
+  "CHAT_MSG_SPELL_SELF_DAMAGE",
+}
+for _, eventName in ipairs(COMBAT_CHAT_EVENTS) do
+  pcall(ev.RegisterEvent, ev, eventName)
 end
 
 ev:SetScript("OnUpdate", function(self, elapsed)
   ProcessSendQueue(elapsed)
+  local nowPoll = GetTime and GetTime() or 0
+  if nowPoll - castPollAt >= 0.25 then
+    castPollAt = nowPoll
+    PollPlayerCast()
+  end
   if guildSyncAt and GetTime and GetTime() >= guildSyncAt then
     guildSyncAt = nil
     if IsInGuild and IsInGuild() then QueueSync("GUILD") end
@@ -1334,7 +1622,6 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
   if event == "PLAYER_LOGIN" then
     AnnounceUpdate() -- before defaults: fresh-install detection (IDLE pattern)
     EnsureDB()
-    if UnitGUID then playerGUID = UnitGUID("player") end
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
       pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
     elseif RegisterAddonMessagePrefix then
@@ -1351,7 +1638,7 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
   elseif event == "PLAYER_TARGET_CHANGED" then
     local rec = RecordSighting("target")
     if rec and UnitExists("target") and not (UnitIsDead and UnitIsDead("target")) then
-      combatTarget = { name = rec.name, guid = UnitGUID and UnitGUID("target") or nil }
+      combatTarget = { name = rec.name }
     else
       combatTarget = nil
     end
@@ -1359,28 +1646,42 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
   elseif event == "UPDATE_MOUSEOVER_UNIT" then
     RecordSighting("mouseover")
 
-  elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-    OnCombatLog()
+  elseif event == "CHAT_MSG_COMBAT_CREATURE_VS_SELF_HITS"
+    or event == "CHAT_MSG_COMBAT_CREATURE_VS_SELF_MISSES" then
+    if type(arg1) == "string" then ParseHitLine(arg1, true) end
 
-  elseif event == "UNIT_SPELLCAST_START" then
-    if arg1 == "player" then
-      -- remember the player's cast name now; by SUCCEEDED it is gone
-      if UnitCastingInfo then
-        local ok, s = pcall(UnitCastingInfo, "player")
-        if ok then lastPlayerCast = s end
-      end
-    else
-      OnUnitSpellcast(arg1)
-    end
+  elseif event == "CHAT_MSG_COMBAT_CREATURE_VS_CREATURE_HITS"
+    or event == "CHAT_MSG_COMBAT_CREATURE_VS_CREATURE_MISSES" then
+    if type(arg1) == "string" then ParseHitLine(arg1, false) end
 
-  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-    if arg1 == "player" then
-      if lastPlayerCast == "Skinning" then
-        lastSkinAt = GetTime and GetTime() or 0
-      end
-      lastPlayerCast = nil
-    else
-      OnUnitSpellcast(arg1)
+  elseif event == "CHAT_MSG_COMBAT_SELF_HITS" then
+    if type(arg1) == "string" then ParseSelfHitLine(arg1) end
+
+  elseif event == "CHAT_MSG_SPELL_CREATURE_VS_SELF_DAMAGE" then
+    if type(arg1) == "string" then OnSpellChat(arg1, true) end
+
+  elseif event == "CHAT_MSG_SPELL_CREATURE_VS_PARTY_DAMAGE"
+    or event == "CHAT_MSG_SPELL_CREATURE_VS_CREATURE_DAMAGE" then
+    if type(arg1) == "string" then OnSpellChat(arg1, false) end
+
+  elseif event == "CHAT_MSG_SPELL_CREATURE_VS_SELF_BUFF"
+    or event == "CHAT_MSG_SPELL_CREATURE_VS_CREATURE_BUFF" then
+    if type(arg1) == "string" then OnSpellChat(arg1, false) end
+
+  elseif event == "CHAT_MSG_SPELL_SELF_DAMAGE" then
+    if type(arg1) == "string" then ParseSelfSpellLine(arg1) end
+
+  elseif event == "CHAT_MSG_COMBAT_HOSTILE_DEATH" then
+    if type(arg1) == "string" then ParseDeathLine(arg1) end
+
+  elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
+    -- XP only lands for our own (or our pet's) kills; MobInfo2
+    -- leans on the same event. Attribute it to the current fight
+    -- target when a parsed fight line backs that up, and let
+    -- CreditKill's stamp dedupe it against the death line.
+    if combatTarget and fightSeen[combatTarget.name]
+      and ((GetTime() or 0) - fightSeen[combatTarget.name]) < 30 then
+      CreditKill(combatTarget.name)
     end
 
   elseif event == "LOOT_OPENED" then
@@ -1434,3 +1735,11 @@ SlashCmdList["IDEALMONSTEROBSERVATIONBANK"] = function(msg)
     TogglePanel()
   end
 end
+
+-- Installed LAST, on purpose (see InstallTooltipHook above): the
+-- slash command, the event frame's handlers and the login wiring
+-- are all in place before this runs, the install itself is
+-- pcall-guarded, and the minimap button is created later, at
+-- PLAYER_LOGIN — so nothing in the tooltip hook can ever again
+-- prevent any of them from existing.
+InstallTooltipHook()
