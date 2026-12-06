@@ -1,0 +1,1436 @@
+-- IdealMonsterObservationBank — WoW Forever
+-- IMOB quietly watches the mobs you fight and banks the truth about
+-- them — what they cast, what they drop, whether they run, where they
+-- live — learned from real play in Forever, never imported data. The
+-- banked facts show in the mob's tooltip. Sharing (opt-in only) swaps
+-- deposits with group and guild members running IMOB, so a player's
+-- IMOB bank can know a mob before they have ever met it.
+-- 0.1.0: FIRST TEST BUILD. Collection (sightings, combat-log fight
+-- facts, loot), tooltip display with tick-box control, first-run
+-- pop-up, options panel with the bank-statement header, spyglass
+-- minimap button, Titan Panel feed, and the in-game sharing sync are
+-- all in. Fields the client gives no reliable signal for (a mob
+-- fleeing, outside its emote) exist in the data but are never faked.
+
+local ADDON = "IdealMonsterObservationBank"
+local VERSION = "0.1.0"
+
+-- ------------------------------------------------------------------
+-- SavedVariables. Account-wide, one table. The guard pattern is the
+-- family one (IDLE 1.1.5): a damaged SV file can hold a non-table
+-- root; coerce it so nothing downstream can throw. Defaults are
+-- MERGED in, never assigned over the top — a version change can
+-- never wipe a player's IMOB bank or settings (saved-data guard).
+-- ------------------------------------------------------------------
+if type(IdealMonsterObservationBankDB) ~= "table" then
+  IdealMonsterObservationBankDB = {}
+end
+local DB = IdealMonsterObservationBankDB
+
+local TT_DEFAULTS = {
+  casts = true,       -- what it casts
+  style = true,       -- melee / ranged / spellcaster / hybrid
+  runs = true,        -- runs at low health
+  help = true,        -- calls for help
+  healEnrage = true,  -- heals itself or enrages
+  immune = true,      -- immune to stun/fear (only when seen)
+  damage = true,      -- how hard it hits
+  health = true,      -- health
+  drops = true,       -- best drops
+  skin = true,        -- skinnable
+  beast = true,       -- tameable, and what it teaches
+  levelRange = false, -- level range
+  zones = false,      -- all zones seen
+  diet = false,       -- what a tameable eats
+  counts = false,     -- sightings / kill counts
+}
+
+local function EnsureDB()
+  if type(DB.settings) ~= "table" then DB.settings = {} end
+  local s = DB.settings
+  if s.share == nil then s.share = false end           -- opt-in, never on by default
+  if s.seenIntro == nil then s.seenIntro = false end
+  if s.shareChatLine == nil then s.shareChatLine = false end
+  if s.showMinimap == nil then s.showMinimap = true end
+  if type(s.angle) ~= "number" then s.angle = 205 end
+  if type(s.tt) ~= "table" then s.tt = {} end
+  for k, v in pairs(TT_DEFAULTS) do
+    if s.tt[k] == nil then s.tt[k] = v end
+  end
+  if type(DB.mobs) ~= "table" then DB.mobs = {} end
+  if type(DB.stats) ~= "table" then DB.stats = {} end
+  if type(DB.stats.deposited) ~= "number" then DB.stats.deposited = 0 end
+  if type(DB.stats.received) ~= "number" then DB.stats.received = 0 end
+  if type(DB.dirty) ~= "table" then DB.dirty = {} end
+end
+
+-- Session counters (not saved): what this login has done.
+local sessionBanked, sessionReceived = 0, 0
+
+local function GetVersion()
+  local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  if getMeta then
+    local ok, v = pcall(getMeta, ADDON, "Version")
+    if ok and type(v) == "string" and v ~= "" then return v end
+  end
+  return VERSION
+end
+
+-- ------------------------------------------------------------------
+-- Print: TEST BUILD routing (family convention, AGENTS.md) — while
+-- IMOB is in testing builds, its chat messages go to the chat frame
+-- named "Test" when that frame exists, falling back to the default
+-- chat frame. Release builds revert to the default frame.
+-- ------------------------------------------------------------------
+local function Print(text)
+  local frame = nil
+  local n = NUM_CHAT_WINDOWS or 10
+  for i = 1, n do
+    local name = GetChatWindowInfo and GetChatWindowInfo(i)
+    if name == "Test" then
+      frame = _G["ChatFrame" .. i]
+      if frame then break end
+    end
+  end
+  frame = frame or DEFAULT_CHAT_FRAME or ChatFrame1
+  if frame and frame.AddMessage then
+    pcall(frame.AddMessage, frame, "|cffffd200IMOB:|r " .. text)
+  end
+end
+
+-- What's New (house rule 17): entries newest-first, capped at what
+-- fits the panel page; the words match CHANGELOG.md for the version.
+local WHATS_NEW = {
+  { "0.1.0", "First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen." },
+}
+
+-- One chat line on the first login after an update, once per
+-- revision, account-wide; fresh installs silent (IDLE 1.6.0 pattern:
+-- the fresh check runs BEFORE any default-setting writes).
+local function AnnounceUpdate()
+  local version = GetVersion()
+  if DB.lastSeenVersion == version then return end
+  local fresh = true
+  for _ in pairs(DB) do fresh = false break end
+  DB.lastSeenVersion = version
+  if fresh then return end
+  Print("Ideal Monster Observation Bank updated to v" .. version ..
+    " - see the What's New tab in the panel (/imob) for what changed.")
+end
+
+-- ------------------------------------------------------------------
+-- The bank. One record per mob name. Counts sit underneath every
+-- fact (sightings, kills, per-item drop counts) so pooled data can
+-- be trusted rather than rumour, and shared records merge by adding
+-- counts and unioning sets (settled sharing rule).
+-- ------------------------------------------------------------------
+local function NewRecord(name)
+  return {
+    name = name,
+    sight = 0, kills = 0,
+    zones = {}, casts = {}, styles = {},
+    drops = {}, skinDrops = {},
+    flags = {},
+  }
+end
+
+local function GetRecord(name, create)
+  if type(name) ~= "string" or name == "" then return nil end
+  local rec = DB.mobs[name]
+  if not rec and create then
+    rec = NewRecord(name)
+    DB.mobs[name] = rec
+  end
+  if rec then
+    -- tolerate records merged in from other players / older builds
+    if type(rec.zones) ~= "table" then rec.zones = {} end
+    if type(rec.casts) ~= "table" then rec.casts = {} end
+    if type(rec.styles) ~= "table" then rec.styles = {} end
+    if type(rec.drops) ~= "table" then rec.drops = {} end
+    if type(rec.skinDrops) ~= "table" then rec.skinDrops = {} end
+    if type(rec.flags) ~= "table" then rec.flags = {} end
+    if type(rec.sight) ~= "number" then rec.sight = 0 end
+    if type(rec.kills) ~= "number" then rec.kills = 0 end
+  end
+  return rec
+end
+
+local function MarkDirty(rec)
+  if rec and rec.name then DB.dirty[rec.name] = true end
+end
+
+local function BumpDeposit(rec)
+  DB.stats.deposited = DB.stats.deposited + 1
+  sessionBanked = sessionBanked + 1
+  MarkDirty(rec)
+end
+
+local function BankTotals()
+  local mobs, zones = 0, {}
+  for _, rec in pairs(DB.mobs) do
+    mobs = mobs + 1
+    if type(rec.zones) == "table" then
+      for z in pairs(rec.zones) do zones[z] = true end
+    end
+  end
+  local zc = 0
+  for _ in pairs(zones) do zc = zc + 1 end
+  return mobs, zc
+end
+
+-- Combat style is banked as a set of observed styles and shown as
+-- ONE label (settled): melee, ranged, spellcaster, or hybrid when a
+-- mob mixes styles.
+local function StyleLabel(rec)
+  local m = rec.styles.melee and true or false
+  local r = rec.styles.ranged and true or false
+  local c = rec.styles.cast and true or false
+  local kinds = (m and 1 or 0) + (r and 1 or 0) + (c and 1 or 0)
+  if kinds == 0 then return nil end
+  if kinds > 1 then return "Hybrid" end
+  if c then return "Spellcaster" end
+  if r then return "Ranged" end
+  return "Melee"
+end
+
+local function SortedKeysByCount(t, limit)
+  local keys = {}
+  for k in pairs(t) do keys[#keys + 1] = k end
+  table.sort(keys, function(a, b)
+    local ca, cb = t[a] or 0, t[b] or 0
+    if ca ~= cb then return ca > cb end
+    return tostring(a) < tostring(b)
+  end)
+  if limit and #keys > limit then
+    local cut = {}
+    for i = 1, limit do cut[i] = keys[i] end
+    keys = cut
+  end
+  return keys
+end
+
+local function SortedSetKeys(t, limit)
+  local keys = {}
+  for k in pairs(t) do keys[#keys + 1] = k end
+  table.sort(keys)
+  if limit and #keys > limit then
+    local cut = {}
+    for i = 1, limit do cut[i] = keys[i] end
+    keys = cut
+  end
+  return keys
+end
+
+-- ------------------------------------------------------------------
+-- Collection. Pull rule (settled): a SIGHTING banks the simple facts
+-- (where, level, type); FIGHT facts (casts, drops, running, damage)
+-- count only from real fights. Mob facts only — nothing about the
+-- player or their character is ever recorded.
+-- ------------------------------------------------------------------
+local guidToName = {}       -- unit GUID -> mob name, learned from sightings
+local playerGUID = nil
+local lastKillName, lastKillAt = nil, 0
+local lastSkinAt = 0        -- when the player last finished Skinning
+local lastPlayerCast = nil  -- player's in-flight cast name (for Skinning)
+local lastSightGUID, lastSightAt = nil, 0
+local combatTarget = nil    -- { name=..., guid=... } current fight target
+
+local function ZoneName()
+  local z = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText()) or nil
+  if type(z) ~= "string" or z == "" then return nil end
+  return z
+end
+
+-- Bank the simple facts from a unit (target / mouseover / nameplate).
+local function RecordSighting(unit)
+  if not unit or not UnitExists or not UnitExists(unit) then return nil end
+  if UnitIsPlayer and UnitIsPlayer(unit) then return nil end
+  if UnitIsUnit and UnitIsUnit(unit, "player") then return nil end
+  local name = UnitName and UnitName(unit)
+  if type(name) ~= "string" or name == "" or name == UNKNOWNOBJECT then return nil end
+  local ctype = UnitCreatureType and UnitCreatureType(unit) or nil
+  if ctype == "Critter" then return nil end -- critters are not banked
+  -- Friendly NPCs (quest givers, townsfolk) are not banked from a
+  -- mouseover; the bank is for mobs. Neutral wildlife still counts.
+  local reaction = UnitReaction and UnitReaction(unit, "player") or nil
+  if reaction and reaction >= 5 then return nil end
+  local isNew = DB.mobs[name] == nil
+  local rec = GetRecord(name, true)
+  if not rec then return nil end
+  local changed = false
+  -- Throttle the sighting COUNT: hovering the same mob (or a tooltip
+  -- refreshing on it) is one sighting, not five. Facts still update.
+  local sightGUID = UnitGUID and UnitGUID(unit) or nil
+  local nowS = GetTime and GetTime() or 0
+  if sightGUID and sightGUID == lastSightGUID and (nowS - lastSightAt) < 2 then
+    -- same mob, moments later: facts below still refresh, count stands
+  else
+    rec.sight = rec.sight + 1
+    if sightGUID then lastSightGUID, lastSightAt = sightGUID, nowS end
+  end
+  local zone = ZoneName()
+  if zone and not rec.zones[zone] then rec.zones[zone] = true changed = true end
+  local lvl = UnitLevel and UnitLevel(unit) or nil
+  if type(lvl) == "number" and lvl > 0 then
+    if not rec.lvlMin or lvl < rec.lvlMin then rec.lvlMin = lvl changed = true end
+    if not rec.lvlMax or lvl > rec.lvlMax then rec.lvlMax = lvl changed = true end
+  end
+  if ctype and rec.ctype ~= ctype then rec.ctype = ctype changed = true end
+  local family = UnitCreatureFamily and UnitCreatureFamily(unit) or nil
+  if family and family ~= "" and rec.family ~= family then rec.family = family changed = true end
+  local class = UnitClassification and UnitClassification(unit) or nil
+  if class and class ~= "normal" and rec.class ~= class then rec.class = class changed = true end
+  local hp = UnitHealthMax and UnitHealthMax(unit) or nil
+  if type(hp) == "number" and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
+    rec.hpMax = hp changed = true
+  end
+  if UnitGUID then
+    local guid = UnitGUID(unit)
+    if guid then guidToName[guid] = name end
+  end
+  if isNew then
+    BumpDeposit(rec)
+  elseif changed then
+    MarkDirty(rec)
+  end
+  return rec
+end
+
+-- Beast facts from the tooltip while Beast Lore is up (best effort:
+-- the client shows tameable/diet/teaches lines on a beast's tooltip
+-- under Beast Lore; we bank only lines actually shown, never guess).
+local PET_ABILITIES = {
+  "Bite", "Claw", "Dash", "Dive", "Furious Howl", "Growl",
+  "Lightning Breath", "Poison Spit", "Prowl", "Scorpid Poison",
+  "Screech", "Shell Shield", "Thunderstomp", "Charge",
+}
+local function ScanBeastLore(unit, rec)
+  if not rec or rec.ctype ~= "Beast" then return end
+  if not GameTooltip then return end
+  local n = GameTooltip:NumLines() or 0
+  for i = 2, n do
+    local line = _G["GameTooltipTextLeft" .. i]
+    local text = line and line.GetText and line:GetText() or nil
+    if type(text) == "string" then
+      if text:find("Tameable", 1, true) and not text:find("Not tameable", 1, true) then
+        if not rec.flags.tameable then rec.flags.tameable = true MarkDirty(rec) end
+      end
+      local diet = text:match("^Diet:%s*(.+)$") or text:match("Diet:%s*(.+)$")
+      if diet and rec.diet ~= diet then rec.diet = diet MarkDirty(rec) end
+      for _, ab in ipairs(PET_ABILITIES) do
+        if text == ab or text:find(ab, 1, true) then
+          if rec.teaches ~= ab then rec.teaches = ab MarkDirty(rec) end
+        end
+      end
+    end
+  end
+end
+
+-- Known player crowd-control spell names, for the immunity flags.
+-- A stun/fear flag is banked ONLY when the combat log shows that
+-- exact spell bounce off the mob as IMMUNE — observed, never guessed.
+local STUN_SPELLS = {
+  ["Hammer of Justice"] = true, ["Cheap Shot"] = true,
+  ["Kidney Shot"] = true, ["Bash"] = true, ["Pounce"] = true,
+  ["War Stomp"] = true, ["Intimidation"] = true,
+  ["Scatter Shot"] = true, ["Seal of Justice"] = true,
+}
+local FEAR_SPELLS = {
+  ["Fear"] = true, ["Psychic Scream"] = true, ["Howl of Terror"] = true,
+  ["Intimidating Shout"] = true, ["Scare Beast"] = true,
+}
+
+local NPC_FLAG = 0x00000800 -- COMBATLOG_OBJECT_TYPE_NPC
+local function IsNPC(flags)
+  if type(flags) ~= "number" then return false end
+  if bit and bit.band then return bit.band(flags, NPC_FLAG) ~= 0 end
+  if math.floor(flags / NPC_FLAG) % 2 == 1 then return true end
+  return false
+end
+
+local function RecForGUID(guid, create)
+  local name = guid and guidToName[guid] or nil
+  if not name then return nil end
+  return GetRecord(name, create)
+end
+
+local function OnCombatLog()
+  if not CombatLogGetCurrentEventInfo then return end
+  local ok, ts, sub, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags, _,
+    a12, a13, a14, a15 = pcall(CombatLogGetCurrentEventInfo)
+  if not ok or not sub then return end
+
+  if sub == "UNIT_DIED" then
+    local rec = RecForGUID(dstGUID, false)
+    if rec then
+      rec.kills = rec.kills + 1
+      lastKillName, lastKillAt = rec.name, GetTime and GetTime() or 0
+      BumpDeposit(rec)
+    end
+    return
+  end
+
+  -- Mob acting (source is an NPC we have seen).
+  if srcGUID and srcGUID ~= playerGUID and IsNPC(srcFlags) then
+    local rec = RecForGUID(srcGUID, false)
+    if rec then
+      if sub == "SPELL_CAST_START" or sub == "SPELL_CAST_SUCCESS" then
+        local spell = a13 -- spellName
+        if type(spell) == "string" and spell ~= "" and not rec.casts[spell] then
+          rec.casts[spell] = true
+          rec.styles.cast = true
+          MarkDirty(rec)
+        end
+      elseif sub == "SWING_DAMAGE" or sub == "SWING_MISSED" then
+        if not rec.styles.melee then rec.styles.melee = true MarkDirty(rec) end
+      elseif sub == "RANGE_DAMAGE" or sub == "RANGE_MISSED" then
+        if not rec.styles.ranged then rec.styles.ranged = true MarkDirty(rec) end
+      elseif sub == "SPELL_HEAL" then
+        -- a mob healing itself: its own mark, beyond its cast list
+        if dstGUID == srcGUID and not rec.flags.selfHeal then
+          rec.flags.selfHeal = true MarkDirty(rec)
+        end
+      elseif sub == "SPELL_AURA_APPLIED" then
+        local spell = a13
+        if type(spell) == "string" and
+          (spell:find("Enrage", 1, true) or spell:find("Frenzy", 1, true)) then
+          if not rec.flags.enrage then rec.flags.enrage = true MarkDirty(rec) end
+        end
+      end
+      -- Damage the mob deals to the player: how hard it hits.
+      if dstGUID == playerGUID and
+        (sub == "SWING_DAMAGE" or sub == "RANGE_DAMAGE" or sub == "SPELL_DAMAGE") then
+        -- swing damage carries its amount first; spell/ranged damage
+        -- carries spell id, name and school before the amount
+        local amount = (sub == "SWING_DAMAGE") and a12 or a15
+        if type(amount) == "number" and amount > 0 then
+          if not rec.dmgMin or amount < rec.dmgMin then rec.dmgMin = amount MarkDirty(rec) end
+          if not rec.dmgMax or amount > rec.dmgMax then rec.dmgMax = amount MarkDirty(rec) end
+        end
+      end
+    end
+  end
+
+  -- Immunity: a player's stun/fear spell bouncing off a mob.
+  if sub == "SPELL_MISSED" and dstGUID and IsNPC(dstFlags) then
+    local spell, missType = a13, a15
+    if missType == "IMMUNE" and type(spell) == "string" then
+      local rec = RecForGUID(dstGUID, false)
+      if rec then
+        if STUN_SPELLS[spell] and not rec.flags.immStun then
+          rec.flags.immStun = true MarkDirty(rec)
+        elseif FEAR_SPELLS[spell] and not rec.flags.immFear then
+          rec.flags.immFear = true MarkDirty(rec)
+        end
+      end
+    end
+  end
+end
+
+-- Fallback cast watching for clients without a combat log feed:
+-- the current target's casts, via UNIT_SPELLCAST events.
+local function OnUnitSpellcast(unit)
+  if not unit then return end
+  if UnitIsPlayer and UnitIsPlayer(unit) then return end
+  local name = UnitName and UnitName(unit) or nil
+  if not name then return end
+  local rec = GetRecord(name, false)
+  if not rec then return end
+  local spell = nil
+  if UnitCastingInfo then
+    local ok, s = pcall(UnitCastingInfo, unit)
+    if ok then spell = s end
+  end
+  if type(spell) == "string" and spell ~= "" and not rec.casts[spell] then
+    rec.casts[spell] = true
+    rec.styles.cast = true
+    MarkDirty(rec)
+  end
+end
+
+-- Loot: items banked as drops of the mob most recently killed (or
+-- the current dead target). A loot window opened just after the
+-- player's own Skinning cast is skinning yield instead — the mob is
+-- banked skinnable, and its items go to the skinning record.
+local function OnLootOpened()
+  local now = GetTime and GetTime() or 0
+  local name = lastKillName
+  if not name and UnitExists and UnitExists("target") and UnitIsDead and UnitIsDead("target") then
+    name = UnitName and UnitName("target") or nil
+  end
+  if not name then return end
+  local rec = GetRecord(name, false)
+  if not rec then return end
+  local skinning = (now - lastSkinAt) < 6 and lastSkinAt > 0
+  local slots = (GetNumLootItems and GetNumLootItems()) or 0
+  local changed = false
+  for i = 1, slots do
+    local link = GetLootSlotLink and GetLootSlotLink(i) or nil
+    local itemName = nil
+    if link then itemName = link:match("%[(.-)%]") end
+    if not itemName and GetLootSlotInfo then
+      local _, n = GetLootSlotInfo(i)
+      itemName = n
+    end
+    if type(itemName) == "string" and itemName ~= "" then
+      if skinning then
+        rec.flags.skinnable = true
+        rec.skinDrops[itemName] = (rec.skinDrops[itemName] or 0) + 1
+      else
+        rec.drops[itemName] = (rec.drops[itemName] or 0) + 1
+      end
+      changed = true
+    end
+  end
+  if changed then MarkDirty(rec) end
+end
+
+-- Fleeing and help-calling have no combat-log signal in this client;
+-- the one honest signal is the mob's own emote/yell text ("attempts
+-- to run away in fear", "calls for help"), matched against the mob
+-- being fought. Nothing else is ever treated as evidence of either.
+local function OnMonsterEmote(text, sender)
+  if type(text) ~= "string" then return end
+  local name = combatTarget and combatTarget.name or nil
+  if type(sender) == "string" and DB.mobs[sender] then name = sender end
+  if not name then return end
+  local rec = GetRecord(name, false)
+  if not rec then return end
+  local lower = text:lower()
+  if lower:find("run away in fear", 1, true) then
+    if not rec.flags.runs then rec.flags.runs = true MarkDirty(rec) end
+  elseif lower:find("calls for help", 1, true) or lower:find("call for help", 1, true) then
+    if not rec.flags.help then rec.flags.help = true MarkDirty(rec) end
+  end
+end
+
+-- ------------------------------------------------------------------
+-- Tooltip: the only display (settled). Banked facts are added to a
+-- mob's GameTooltip, each kind behind its own tick box with the
+-- settled defaults — ON means "would change what the player does in
+-- the next ten seconds".
+-- ------------------------------------------------------------------
+local function AddBankLines(tooltip, unit)
+  if not unit or not UnitExists(unit) then return end
+  if UnitIsPlayer and UnitIsPlayer(unit) then return end
+  local name = UnitName and UnitName(unit) or nil
+  if not name then return end
+  local rec = GetRecord(name, false)
+  if not rec then return end
+  if tooltip._imobUnit == name and tooltip._imobDone then return end
+  tooltip._imobUnit = name
+  tooltip._imobDone = true
+  local tt = DB.settings.tt
+  local GOLD = { 1, 0.82, 0 }
+  tooltip:AddLine(" ")
+  tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
+  if tt.health and rec.hpMax then
+    tooltip:AddDoubleLine("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
+  end
+  if tt.style then
+    local label = StyleLabel(rec)
+    if label then
+      local detail = label
+      if rec.class == "rare" then detail = detail .. " · Rare"
+      elseif rec.class == "elite" then detail = detail .. " · Elite"
+      elseif rec.class == "rareelite" then detail = detail .. " · Rare Elite"
+      elseif rec.class == "worldboss" then detail = detail .. " · Boss" end
+      tooltip:AddDoubleLine("Fights", detail, 0.9, 0.9, 0.9, 1, 1, 1)
+    end
+  end
+  if tt.casts then
+    local casts = SortedSetKeys(rec.casts, 6)
+    if #casts > 0 then
+      tooltip:AddDoubleLine("Casts", table.concat(casts, ", "), 0.9, 0.9, 0.9, 0.85, 0.9, 1, true)
+    end
+  end
+  if tt.runs and rec.flags.runs then
+    tooltip:AddLine("Runs at low health", 1, 0.45, 0.35)
+  end
+  if tt.help and rec.flags.help then
+    tooltip:AddLine("Calls for help", 1, 0.45, 0.35)
+  end
+  if tt.healEnrage and (rec.flags.selfHeal or rec.flags.enrage) then
+    local parts = {}
+    if rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
+    if rec.flags.enrage then parts[#parts + 1] = "Enrages" end
+    tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
+  end
+  if tt.immune and (rec.flags.immStun or rec.flags.immFear) then
+    local parts = {}
+    if rec.flags.immStun then parts[#parts + 1] = "stun" end
+    if rec.flags.immFear then parts[#parts + 1] = "fear" end
+    tooltip:AddLine("Immune to " .. table.concat(parts, " and "), 0.75, 0.85, 1)
+  end
+  if tt.damage and rec.dmgMax then
+    local range = rec.dmgMin and rec.dmgMin ~= rec.dmgMax
+      and (rec.dmgMin .. "-" .. rec.dmgMax) or tostring(rec.dmgMax)
+    tooltip:AddDoubleLine("Hits for", range, 0.9, 0.9, 0.9, 1, 1, 1)
+  end
+  if tt.drops then
+    local drops = SortedKeysByCount(rec.drops, 3)
+    if #drops > 0 then
+      local parts = {}
+      for _, item in ipairs(drops) do
+        parts[#parts + 1] = item .. " x" .. (rec.drops[item] or 1)
+      end
+      tooltip:AddDoubleLine("Drops seen", table.concat(parts, ", "), 0.9, 0.9, 0.9, 0.8, 1, 0.8, true)
+    end
+  end
+  if tt.skin and rec.flags.skinnable then
+    local skins = SortedKeysByCount(rec.skinDrops, 2)
+    local text = "Yes"
+    if #skins > 0 then text = "Yes — " .. table.concat(skins, ", ") end
+    tooltip:AddDoubleLine("Skinnable", text, 0.9, 0.9, 0.9, 0.8, 1, 0.8, true)
+  end
+  if tt.beast and rec.ctype == "Beast" then
+    if rec.flags.tameable then
+      local text = "Tameable"
+      if rec.teaches then text = text .. " — teaches " .. rec.teaches end
+      tooltip:AddLine(text, 0.8, 1, 0.8, true)
+    end
+    if tt.diet and rec.diet then
+      tooltip:AddDoubleLine("Eats", rec.diet, 0.9, 0.9, 0.9, 1, 1, 1, true)
+    end
+  end
+  if tt.levelRange and rec.lvlMin then
+    local range = rec.lvlMin == rec.lvlMax and tostring(rec.lvlMin)
+      or (rec.lvlMin .. "-" .. (rec.lvlMax or rec.lvlMin))
+    tooltip:AddDoubleLine("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
+  end
+  if tt.zones then
+    local zones = SortedSetKeys(rec.zones, 4)
+    if #zones > 0 then
+      tooltip:AddDoubleLine("Seen in", table.concat(zones, ", "), 0.9, 0.9, 0.9, 1, 1, 1, true)
+    end
+  end
+  if tt.counts then
+    tooltip:AddLine(string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0), 0.6, 0.6, 0.6)
+  end
+  tooltip:Show()
+end
+
+-- ------------------------------------------------------------------
+-- Sharing (settled): opt-in only. Addons swap deposits in game —
+-- on joining a group, and a guild swap once on login. Only records
+-- changed since the last swap move (the dirty set); counts merge by
+-- adding; nothing swaps inside an instance. One record per addon
+-- message, sent through a small throttled queue so a big bank can
+-- never flood the channel.
+-- ------------------------------------------------------------------
+local PREFIX = "IMOB1"
+local sendQueue = {}
+local sendTimer = 0
+
+local function CleanField(s)
+  if type(s) ~= "string" then return "" end
+  return (s:gsub("[\t\n\r]", " "))
+end
+
+local function SerializeRecord(rec)
+  local zones = table.concat(SortedSetKeys(rec.zones), ",")
+  local casts = table.concat(SortedSetKeys(rec.casts, 12), ",")
+  local styles = (rec.styles.melee and "m" or "") ..
+    (rec.styles.ranged and "r" or "") .. (rec.styles.cast and "c" or "")
+  local drops, dp = {}, 0
+  for _, item in ipairs(SortedKeysByCount(rec.drops, 8)) do
+    dp = dp + 1
+    drops[dp] = item .. "=" .. (rec.drops[item] or 1)
+  end
+  local skins, sp = {}, 0
+  for _, item in ipairs(SortedKeysByCount(rec.skinDrops, 4)) do
+    sp = sp + 1
+    skins[sp] = item .. "=" .. (rec.skinDrops[item] or 1)
+  end
+  local f = rec.flags
+  local flags = (f.runs and "R" or "") .. (f.help and "H" or "") ..
+    (f.selfHeal and "S" or "") .. (f.enrage and "E" or "") ..
+    (f.immStun and "i" or "") .. (f.immFear and "f" or "") ..
+    (f.skinnable and "k" or "") .. (f.tameable and "t" or "")
+  local fields = {
+    CleanField(rec.name), tostring(rec.sight or 0), tostring(rec.kills or 0),
+    tostring(rec.lvlMin or ""), tostring(rec.lvlMax or ""),
+    tostring(rec.hpMax or ""), CleanField(rec.ctype or ""),
+    CleanField(rec.family or ""), CleanField(rec.class or ""),
+    CleanField(zones), CleanField(casts), styles,
+    tostring(rec.dmgMin or ""), tostring(rec.dmgMax or ""),
+    CleanField(table.concat(drops, ";")), CleanField(table.concat(skins, ";")),
+    flags, CleanField(rec.diet or ""), CleanField(rec.teaches or ""),
+  }
+  return "R\t" .. table.concat(fields, "\t")
+end
+
+local function Split(str, sep)
+  local out, pos = {}, 1
+  while true do
+    local i = str:find(sep, pos, true)
+    if not i then out[#out + 1] = str:sub(pos) break end
+    out[#out + 1] = str:sub(pos, i - 1)
+    pos = i + #sep
+  end
+  return out
+end
+
+local FLAGMAP = {
+  R = "runs", H = "help", S = "selfHeal", E = "enrage",
+  i = "immStun", f = "immFear", k = "skinnable", t = "tameable",
+}
+
+local function MergeRecord(fields)
+  local name = fields[1]
+  if type(name) ~= "string" or name == "" then return false end
+  local rec = GetRecord(name, true)
+  if not rec then return false end
+  local before = (rec.sight or 0) + (rec.kills or 0)
+  rec.sight = rec.sight + (tonumber(fields[2]) or 0)
+  rec.kills = rec.kills + (tonumber(fields[3]) or 0)
+  local lo, hi = tonumber(fields[4]), tonumber(fields[5])
+  if lo and (not rec.lvlMin or lo < rec.lvlMin) then rec.lvlMin = lo end
+  if hi and (not rec.lvlMax or hi > rec.lvlMax) then rec.lvlMax = hi end
+  local hp = tonumber(fields[6])
+  if hp and (not rec.hpMax or hp > rec.hpMax) then rec.hpMax = hp end
+  if fields[7] ~= "" and not rec.ctype then rec.ctype = fields[7] end
+  if fields[8] ~= "" and not rec.family then rec.family = fields[8] end
+  if fields[9] ~= "" and not rec.class then rec.class = fields[9] end
+  for _, z in ipairs(Split(fields[10] or "", ",")) do
+    if z ~= "" then rec.zones[z] = true end
+  end
+  for _, c in ipairs(Split(fields[11] or "", ",")) do
+    if c ~= "" then rec.casts[c] = true end
+  end
+  local styles = fields[12] or ""
+  if styles:find("m", 1, true) then rec.styles.melee = true end
+  if styles:find("r", 1, true) then rec.styles.ranged = true end
+  if styles:find("c", 1, true) then rec.styles.cast = true end
+  local dmin, dmax = tonumber(fields[13]), tonumber(fields[14])
+  if dmin and (not rec.dmgMin or dmin < rec.dmgMin) then rec.dmgMin = dmin end
+  if dmax and (not rec.dmgMax or dmax > rec.dmgMax) then rec.dmgMax = dmax end
+  for _, pair in ipairs(Split(fields[15] or "", ";")) do
+    local item, count = pair:match("^(.*)=(%d+)$")
+    if item and item ~= "" then
+      rec.drops[item] = (rec.drops[item] or 0) + (tonumber(count) or 1)
+    end
+  end
+  for _, pair in ipairs(Split(fields[16] or "", ";")) do
+    local item, count = pair:match("^(.*)=(%d+)$")
+    if item and item ~= "" then
+      rec.flags.skinnable = true
+      rec.skinDrops[item] = (rec.skinDrops[item] or 0) + (tonumber(count) or 1)
+    end
+  end
+  local flags = fields[17] or ""
+  for i = 1, #flags do
+    local key = FLAGMAP[flags:sub(i, i)]
+    if key then rec.flags[key] = true end
+  end
+  if fields[18] ~= "" and not rec.diet then rec.diet = fields[18] end
+  if fields[19] ~= "" and not rec.teaches then rec.teaches = fields[19] end
+  local after = (rec.sight or 0) + (rec.kills or 0)
+  return after > before
+end
+
+local function QueueSync(channel)
+  if not DB.settings.share then return end
+  if IsInInstance and IsInInstance() then return end -- no swapping inside an instance
+  local keys = {}
+  for k in pairs(DB.dirty) do keys[#keys + 1] = k end
+  table.sort(keys)
+  local sent = 0
+  for _, k in ipairs(keys) do
+    if sent >= 25 then break end -- per-trigger cap; the rest stay dirty for next time
+    local rec = DB.mobs[k]
+    if rec then
+      sendQueue[#sendQueue + 1] = { channel = channel, msg = SerializeRecord(rec) }
+      DB.dirty[k] = nil
+      sent = sent + 1
+    else
+      DB.dirty[k] = nil
+    end
+  end
+end
+
+local function ProcessSendQueue(elapsed)
+  if #sendQueue == 0 then return end
+  sendTimer = sendTimer - (elapsed or 0)
+  if sendTimer > 0 then return end
+  sendTimer = 0.25
+  local item = table.remove(sendQueue, 1)
+  if not item then return end
+  if C_ChatInfo and C_ChatInfo.SendAddonMessage then
+    pcall(C_ChatInfo.SendAddonMessage, PREFIX, item.msg, item.channel)
+  elseif SendAddonMessage then
+    pcall(SendAddonMessage, PREFIX, item.msg, item.channel)
+  end
+end
+
+local function OnAddonMessage(prefix, msg, channel, sender)
+  if prefix ~= PREFIX then return end
+  if not DB.settings.share then return end
+  if type(msg) ~= "string" then return end
+  if sender and UnitName and sender == UnitName("player") then return end
+  local fields = Split(msg, "\t")
+  if fields[1] ~= "R" then return end
+  table.remove(fields, 1)
+  if MergeRecord(fields) then
+    DB.stats.received = DB.stats.received + 1
+    sessionReceived = sessionReceived + 1
+    if DB.settings.shareChatLine then
+      Print("bank updated — new entries received from sharing.")
+    end
+  end
+end
+
+-- ------------------------------------------------------------------
+-- UI. House style follows IDLE/IRS: dialog frame with gold border,
+-- hairline gold edges, pale-gold text. One panel, three tabs —
+-- Options, What's New, About (family pattern).
+-- ------------------------------------------------------------------
+local HOUSE_EDGE = { 0.85, 0.65, 0.25 }
+local function HouseBackdrop(frame, bgR, bgG, bgB, edge)
+  frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+    edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+  frame:SetBackdropColor(bgR, bgG, bgB, 1)
+  frame:SetBackdropBorderColor(edge[1], edge[2], edge[3], 1)
+end
+
+local panel = nil
+local RefreshTitan = function() end
+local RefreshStatement = function() end
+local ApplyMinimapVisibility = function() end
+
+local function HouseButton(parent, text, w)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetSize(w or 150, 24)
+  HouseBackdrop(b, 0.23, 0.06, 0.05, HOUSE_EDGE)
+  local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  fs:SetAllPoints(b)
+  fs:SetText(text)
+  fs:SetTextColor(1, 0.87, 0.60)
+  b:SetFontString(fs)
+  local hi = b:CreateTexture()
+  hi:SetAllPoints(b)
+  hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+  b:SetHighlightTexture(hi)
+  return b
+end
+
+local TT_BOXES = {
+  { "casts", "What it casts" },
+  { "style", "Melee / ranged / caster / hybrid" },
+  { "runs", "Runs at low health" },
+  { "help", "Calls for help" },
+  { "healEnrage", "Heals itself or enrages" },
+  { "immune", "Immune to stun or fear (when seen)" },
+  { "damage", "How hard it hits" },
+  { "health", "Health" },
+  { "drops", "Best drops" },
+  { "skin", "Skinnable" },
+  { "beast", "Tameable, and what it teaches" },
+  { "levelRange", "Level range" },
+  { "zones", "All zones seen" },
+  { "diet", "What a tameable eats" },
+  { "counts", "Sightings and kill counts" },
+}
+
+local function CreatePanel()
+  if panel then return panel end
+  panel = CreateFrame("Frame", "IdealMonsterObservationBankPanel", UIParent, "BackdropTemplate")
+  panel:SetSize(560, 560)
+  panel:SetPoint("CENTER")
+  panel:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+    tile = true, tileSize = 32, edgeSize = 32,
+    insets = { left = 11, right = 12, top = 12, bottom = 11 },
+  })
+  panel:SetMovable(true)
+  panel:EnableMouse(true)
+  panel:RegisterForDrag("LeftButton")
+  panel:SetScript("OnDragStart", panel.StartMoving)
+  panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
+  panel:SetClampedToScreen(true)
+  tinsert(UISpecialFrames, "IdealMonsterObservationBankPanel")
+
+  local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("TOP", 0, -16)
+  title:SetText("Ideal Monster Observation Bank  v" .. GetVersion())
+  title:SetTextColor(0.83, 0.69, 0.22)
+
+  local close = CreateFrame("Button", nil, panel, "BackdropTemplate")
+  close:SetSize(24, 24)
+  close:SetPoint("TOPRIGHT", -6, -6)
+  HouseBackdrop(close, 0.23, 0.06, 0.05, HOUSE_EDGE)
+  local closeFs = close:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  closeFs:SetAllPoints(close)
+  closeFs:SetText("X")
+  closeFs:SetTextColor(1, 0.87, 0.60)
+  close:SetFontString(closeFs)
+  close:SetScript("OnClick", function() panel:Hide() end)
+
+  -- Views
+  local opts = CreateFrame("Frame", nil, panel)
+  opts:SetPoint("TOPLEFT", 22, -52)
+  opts:SetPoint("BOTTOMRIGHT", -22, 40)
+  panel.opts = opts
+
+  -- Bank statement header (settled): the addon's statement sits at
+  -- the very top of the options, in family crimson and gold — total
+  -- IMOB bank, this session, all time.
+  local stmtTitle = opts:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  stmtTitle:SetPoint("TOPLEFT", 2, 0)
+  stmtTitle:SetText("Your IMOB bank statement")
+  stmtTitle:SetTextColor(0.85, 0.25, 0.22)
+  local stmt1 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmt1:SetPoint("TOPLEFT", 2, -24)
+  stmt1:SetTextColor(1, 0.82, 0)
+  local stmt2 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmt2:SetPoint("TOPLEFT", 2, -42)
+  stmt2:SetTextColor(0.92, 0.90, 0.84)
+  local stmt3 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmt3:SetPoint("TOPLEFT", 2, -60)
+  stmt3:SetTextColor(0.92, 0.90, 0.84)
+  panel.stmt = { stmt1, stmt2, stmt3 }
+  RefreshStatement = function()
+    if not panel or not panel.stmt then return end
+    local mobs, zones = BankTotals()
+    panel.stmt[1]:SetText(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones))
+    panel.stmt[2]:SetText(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived))
+    panel.stmt[3]:SetText(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received))
+  end
+
+  local function Check(parent, x, y, label, get, set)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(22, 22)
+    cb:SetPoint("TOPLEFT", x, y)
+    cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+    fs:SetText(label)
+    fs:SetTextColor(0.92, 0.90, 0.84)
+    cb.imobGet = get
+    return cb
+  end
+  panel.checks = {}
+  local function AddCheck(x, y, label, get, set)
+    local cb = Check(opts, x, y, label, get, set)
+    panel.checks[#panel.checks + 1] = cb
+    return cb
+  end
+
+  AddCheck(2, -92, "Share my deposits with group and guild",
+    function() return DB.settings.share end,
+    function(v) DB.settings.share = v end)
+  AddCheck(2, -116, "Tell me in chat when my IMOB bank grows from sharing",
+    function() return DB.settings.shareChatLine end,
+    function(v) DB.settings.shareChatLine = v end)
+  panel.minimapCheck = AddCheck(2, -140, "Show the minimap button",
+    function() return DB.settings.showMinimap end,
+    function(v)
+      DB.settings.showMinimap = v
+      ApplyMinimapVisibility()
+    end)
+
+  local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  ttHead:SetPoint("TOPLEFT", 2, -176)
+  ttHead:SetText("What the mob tooltip shows:")
+  ttHead:SetTextColor(1, 0.82, 0)
+  for i, item in ipairs(TT_BOXES) do
+    local key = item[1]
+    local col = (i <= 8) and 2 or 268
+    local row = (i <= 8) and (i - 1) or (i - 9)
+    AddCheck(col, -200 - row * 24, item[2],
+      function() return DB.settings.tt[key] end,
+      function(v) DB.settings.tt[key] = v end)
+  end
+
+  -- What's New view (house rule 17)
+  local news = CreateFrame("Frame", nil, panel)
+  news:SetPoint("TOPLEFT", 22, -52)
+  news:SetPoint("BOTTOMRIGHT", -22, 40)
+  local newsText = news:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  newsText:SetPoint("TOPLEFT", 2, -2)
+  newsText:SetWidth(505)
+  newsText:SetJustifyH("LEFT")
+  newsText:SetTextColor(0.92, 0.90, 0.84)
+  do
+    local parts = {}
+    for _, e in ipairs(WHATS_NEW) do
+      parts[#parts + 1] = "|cffffd200" .. e[1] .. "|r  " .. e[2]
+    end
+    newsText:SetText(table.concat(parts, "\n\n"))
+  end
+  news:Hide()
+  panel.news = news
+
+  -- About view: the family master page (about-tab-master.md) — same
+  -- shared lines on every Ideal addon; only the family section and
+  -- this addon's own description/notes differ.
+  local about = CreateFrame("Frame", nil, panel)
+  about:SetPoint("TOPLEFT", 22, -52)
+  about:SetPoint("BOTTOMRIGHT", -22, 40)
+  local abText = about:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  abText:SetPoint("TOPLEFT", 2, -2)
+  abText:SetWidth(505)
+  abText:SetJustifyH("LEFT")
+  abText:SetTextColor(0.92, 0.90, 0.84)
+  abText:SetText(
+    "|cffffd200Ideal Monster Observation Bank " .. GetVersion() .. "|r\n" ..
+    "Author: Thaxtin\n\n" ..
+    "Ideal Monster Observation Bank quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips. Everything is learned from real play in Forever, never copied from old data.\n\n" ..
+    "MIT License — Copyright (c) 2026 Thaxtin\n\n" ..
+    "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
+    "|cffffd200Other Ideal addons:|r\n" ..
+    "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
+    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
+    "|cffffd200Notes:|r\n" ..
+    "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
+    "What changed in each build: see the What's New tab.")
+  about:Hide()
+  panel.about = about
+
+  local function TabButton(text, x)
+    local b = CreateFrame("Button", nil, panel, "BackdropTemplate")
+    b:SetSize(118, 22)
+    b:SetPoint("BOTTOMLEFT", x, -19)
+    HouseBackdrop(b, 0.10, 0.10, 0.11, HOUSE_EDGE)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    fs:SetAllPoints(b)
+    fs:SetText(text)
+    fs:SetTextColor(0.75, 0.72, 0.62)
+    b:SetFontString(fs)
+    b.label = fs
+    return b
+  end
+  local optsTab = TabButton("Options", 30)
+  local newsTab = TabButton("What's New", 152)
+  local aboutTab = TabButton("About", 274)
+
+  local function ShowView(which)
+    opts:Hide() news:Hide() about:Hide()
+    optsTab.label:SetTextColor(0.75, 0.72, 0.62)
+    newsTab.label:SetTextColor(0.75, 0.72, 0.62)
+    aboutTab.label:SetTextColor(0.75, 0.72, 0.62)
+    if which == "news" then
+      news:Show() newsTab.label:SetTextColor(1, 0.87, 0.60)
+    elseif which == "about" then
+      about:Show() aboutTab.label:SetTextColor(1, 0.87, 0.60)
+    else
+      opts:Show() optsTab.label:SetTextColor(1, 0.87, 0.60)
+      RefreshStatement()
+    end
+    panel.view = which
+  end
+  panel.ShowView = ShowView
+  optsTab:SetScript("OnClick", function() ShowView("options") end)
+  newsTab:SetScript("OnClick", function() ShowView("news") end)
+  aboutTab:SetScript("OnClick", function() ShowView("about") end)
+  ShowView("options")
+
+  panel:SetScript("OnShow", function()
+    for _, cb in ipairs(panel.checks) do
+      if cb.imobGet then cb:SetChecked(cb.imobGet()) end
+    end
+    RefreshStatement()
+    if PlaySound then pcall(PlaySound, 856) end
+  end)
+  panel:Hide()
+  return panel
+end
+
+local function TogglePanel(view)
+  local p = CreatePanel()
+  if view then p.ShowView(view) end
+  if p:IsShown() and not view then p:Hide() else p:Show() end
+end
+
+-- ------------------------------------------------------------------
+-- First-run pop-up: the REVISED settled wording (project file,
+-- 2026-12-05). Always "your IMOB bank"; the gold/items line carries
+-- the smiley. Collecting is always on; sharing is the choice made
+-- here. The spyglass and crimson/gold dressing keep it from being
+-- just another first-run box.
+-- ------------------------------------------------------------------
+local intro = nil
+local function ShowIntro()
+  if intro then intro:Show() return end
+  intro = CreateFrame("Frame", "IdealMonsterObservationBankIntro", UIParent, "BackdropTemplate")
+  intro:SetSize(480, 505)
+  intro:SetPoint("CENTER")
+  intro:SetFrameStrata("DIALOG")
+  intro:SetBackdrop({
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+    tile = true, tileSize = 32, edgeSize = 32,
+    insets = { left = 11, right = 12, top = 12, bottom = 11 },
+  })
+  intro:SetClampedToScreen(true)
+  tinsert(UISpecialFrames, "IdealMonsterObservationBankIntro")
+
+  local glass = intro:CreateTexture(nil, "ARTWORK")
+  glass:SetSize(44, 44)
+  glass:SetPoint("TOP", 0, -18)
+  glass:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_02")
+  glass:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+  local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("TOP", 0, -68)
+  title:SetText("Ideal Monster Observation Bank")
+  title:SetTextColor(0.83, 0.69, 0.22)
+
+  local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  open:SetPoint("TOP", 0, -94)
+  open:SetText("Welcome in — your IMOB bank is open.")
+  open:SetTextColor(1, 0.87, 0.60)
+
+  local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  body:SetPoint("TOPLEFT", 30, -122)
+  body:SetWidth(420)
+  body:SetJustifyH("LEFT")
+  body:SetTextColor(0.92, 0.90, 0.84)
+  body:SetText(
+    "IMOB quietly watches the mobs you fight and writes down the truth about them — what they cast, what they drop, whether they run, and where they live. Everything is learned from real fights in WoW Forever, never copied from old data.\n\n" ..
+    "What it learns goes into your IMOB bank, and your mob tooltips start answering questions before the fight begins.\n\n" ..
+    "Turn on sharing and your IMOB bank grows much faster. You swap deposits with other players in your group and guild, so you can know a mob before you have ever met it.\n\n" ..
+    "IMOB collects mob facts only. It never collects anything about you or your character.")
+
+  local safe = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  safe:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -10)
+  safe:SetWidth(420)
+  safe:SetJustifyH("LEFT")
+  safe:SetTextColor(0.92, 0.90, 0.84)
+  safe:SetText("It never touches your gold, your items, or your bank in town. |cffffd200:)|r")
+
+  local tail = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  tail:SetPoint("TOPLEFT", safe, "BOTTOMLEFT", 0, -10)
+  tail:SetWidth(420)
+  tail:SetJustifyH("LEFT")
+  tail:SetTextColor(0.92, 0.90, 0.84)
+  tail:SetText("Collecting is always on — that is your own IMOB bank. Sharing is your choice, and you can change it any time from the spyglass button by your minimap.")
+
+  local shareBtn = HouseButton(intro, "Share my deposits", 170)
+  shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
+  shareBtn:SetScript("OnClick", function()
+    DB.settings.share = true
+    DB.settings.seenIntro = true
+    intro:Hide()
+    Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
+  end)
+  local privBtn = HouseButton(intro, "Keep my bank private", 180)
+  privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
+  privBtn:SetScript("OnClick", function()
+    DB.settings.share = false
+    DB.settings.seenIntro = true
+    intro:Hide()
+    Print("sharing is OFF — your IMOB bank still fills from your own fights. You can change this any time with /imob.")
+  end)
+
+  local teaser = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  teaser:SetPoint("BOTTOM", 0, 22)
+  teaser:SetText("Your IMOB bank today: empty. Your first deposit is one fight away.")
+  teaser:SetTextColor(1, 0.82, 0)
+end
+
+-- ------------------------------------------------------------------
+-- Minimap button (hand-rolled, IDLE/IRS pattern; created at
+-- PLAYER_LOGIN, never at file scope). Spyglass icon — the settled
+-- glyph: the button speaks for what the addon does while you play
+-- (observing). Draggable with remembered angle; hover shows the
+-- IMOB bank stats including the session lines; click opens the
+-- options. Hideable from the options tick box (family standard);
+-- /imob is the way back in.
+-- ------------------------------------------------------------------
+local minimapBtn = nil
+local SPYGLASS = "Interface\\Icons\\INV_Misc_Spyglass_02"
+
+local function StatsLines()
+  local mobs, zones = BankTotals()
+  return mobs, zones
+end
+
+local function CreateMinimapButton()
+  if minimapBtn then return end
+  local btn = CreateFrame("Button", "IdealMonsterObservationBankMinimapButton", Minimap)
+  minimapBtn = btn
+  btn:SetSize(32, 32)
+  btn:SetFrameStrata("MEDIUM")
+  btn:SetFrameLevel(8)
+  btn:RegisterForClicks("LeftButtonUp")
+  btn:RegisterForDrag("LeftButton")
+
+  local icon = btn:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(20, 20)
+  icon:SetPoint("CENTER", 0, 0)
+  icon:SetTexture(SPYGLASS)
+  icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+  local border = btn:CreateTexture(nil, "OVERLAY")
+  border:SetSize(54, 54)
+  border:SetPoint("TOPLEFT", 0, 0)
+  border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+  local function PlaceButton()
+    local angle = DB.settings.angle
+    if type(angle) ~= "number" then angle = 205 end
+    local rad = math.rad(angle)
+    local radius = (Minimap:GetWidth() or 0) / 2
+    if radius <= 0 then radius = 80 end
+    btn:ClearAllPoints()
+    btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+  end
+  btn.Place = PlaceButton
+
+  btn:SetScript("OnDragStart", function(self) self.dragging = true end)
+  btn:SetScript("OnDragStop", function(self) self.dragging = false end)
+  btn:SetScript("OnUpdate", function(self)
+    if not self.dragging then return end
+    local mx, my = Minimap:GetCenter()
+    local cx, cy = GetCursorPosition()
+    local scale = Minimap:GetEffectiveScale()
+    cx, cy = cx / scale, cy / scale
+    DB.settings.angle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
+    PlaceButton()
+  end)
+  btn:SetScript("OnClick", function() TogglePanel() end)
+  btn:SetScript("OnEnter", function(self)
+    local mobs, zones = StatsLines()
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Ideal Monster Observation Bank", 1, 0.82, 0)
+    GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
+    GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
+    GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
+    GameTooltip:AddLine("Click to open. Drag to move the button.", 0.7, 0.7, 0.7, true)
+    GameTooltip:Show()
+  end)
+  btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  ApplyMinimapVisibility = function()
+    if not minimapBtn then return end
+    if DB.settings.showMinimap then minimapBtn:Show() else minimapBtn:Hide() end
+  end
+  PlaceButton()
+  ApplyMinimapVisibility()
+end
+
+-- ------------------------------------------------------------------
+-- Titan Panel plugin (optional, IDLE 1.3.0 / IRS 1.6.39 pattern):
+-- registered only when Titan is present, every Titan-facing call
+-- pcall-guarded. The bar shows the IMOB bank at a glance; its
+-- tooltip carries the same stats as the minimap hover, session
+-- lines included; click opens the options.
+-- ------------------------------------------------------------------
+local TITAN_ID = "IdealMonsterObservationBank"
+local titanButton = nil
+
+local function TitanButtonText()
+  local mobs = StatsLines()
+  return "IMOB: ", string.format("%d mobs banked", mobs)
+end
+
+local function TitanTooltipText()
+  local mobs, zones = StatsLines()
+  local lines = {
+    string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones),
+    string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived),
+    string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received),
+    " ",
+    "Click: open the Ideal Monster Observation Bank panel",
+  }
+  return table.concat(lines, "\n")
+end
+
+RefreshTitan = function()
+  if titanButton and type(TitanPanelButton_UpdateButton) == "function" then
+    pcall(TitanPanelButton_UpdateButton, TITAN_ID)
+  end
+end
+
+local function CreateTitanButton()
+  if titanButton then return end
+  if type(TitanPanelButton_UpdateButton) ~= "function" then return end
+  local ok = pcall(function()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local btn = CreateFrame("Button", "TitanPanel" .. TITAN_ID .. "Button", f, "TitanPanelComboTemplate")
+    btn:SetFrameStrata("FULLSCREEN")
+    btn.registry = {
+      id = TITAN_ID,
+      category = "Information",
+      version = GetVersion(),
+      menuText = "Ideal Monster Observation Bank",
+      tooltipTitle = "Ideal Monster Observation Bank",
+      tooltipTextFunction = TitanTooltipText,
+      buttonTextFunction = TitanButtonText,
+      icon = SPYGLASS,
+      iconWidth = 16,
+      notes = "Banked mob facts for WoW Forever. Click opens the panel.",
+      controlVariables = {
+        ShowIcon = true, ShowLabelText = true,
+        ShowColoredText = false, DisplayOnRightSide = true,
+      },
+      savedVariables = {
+        ShowIcon = 1, ShowLabelText = 1, DisplayOnRightSide = false,
+      },
+    }
+    btn:SetScript("OnShow", function(self)
+      if type(TitanPanelButton_OnShow) == "function" then
+        pcall(TitanPanelButton_OnShow, self)
+      end
+      RefreshTitan()
+    end)
+    btn:SetScript("OnClick", function(self, button)
+      if button == "LeftButton" then TogglePanel() end
+      if type(TitanPanelButton_OnClick) == "function" then
+        pcall(TitanPanelButton_OnClick, self, button)
+      end
+    end)
+    titanButton = btn
+  end)
+  if not ok then titanButton = nil end
+end
+
+-- ------------------------------------------------------------------
+-- Events.
+-- ------------------------------------------------------------------
+local guildSyncAt = nil
+local lastGroupSize = 0
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_TARGET_CHANGED")
+ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+ev:RegisterEvent("LOOT_OPENED")
+ev:RegisterEvent("CHAT_MSG_MONSTER_EMOTE")
+ev:RegisterEvent("CHAT_MSG_MONSTER_YELL")
+ev:RegisterEvent("CHAT_MSG_ADDON")
+ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+pcall(ev.RegisterEvent, ev, "COMBAT_LOG_EVENT_UNFILTERED")
+pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_START")
+pcall(ev.RegisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED")
+
+if GameTooltip and GameTooltip.HookScript then
+  GameTooltip:HookScript("OnTooltipSetUnit", function(self)
+    local _, unit = self:GetUnit()
+    if unit then
+      local rec = RecordSighting(unit)
+      AddBankLines(self, unit)
+      if rec then ScanBeastLore(unit, rec) end
+    end
+  end)
+  GameTooltip:HookScript("OnHide", function(self)
+    self._imobUnit = nil
+    self._imobDone = nil
+  end)
+end
+
+ev:SetScript("OnUpdate", function(self, elapsed)
+  ProcessSendQueue(elapsed)
+  if guildSyncAt and GetTime and GetTime() >= guildSyncAt then
+    guildSyncAt = nil
+    if IsInGuild and IsInGuild() then QueueSync("GUILD") end
+  end
+end)
+
+ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
+  if event == "PLAYER_LOGIN" then
+    AnnounceUpdate() -- before defaults: fresh-install detection (IDLE pattern)
+    EnsureDB()
+    if UnitGUID then playerGUID = UnitGUID("player") end
+    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+      pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
+    elseif RegisterAddonMessagePrefix then
+      pcall(RegisterAddonMessagePrefix, PREFIX)
+    end
+    CreateMinimapButton()
+    CreateTitanButton()
+    lastGroupSize = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    if DB.settings.share and IsInGuild and IsInGuild() then
+      guildSyncAt = (GetTime and GetTime() or 0) + 10
+    end
+    if not DB.settings.seenIntro then ShowIntro() end
+
+  elseif event == "PLAYER_TARGET_CHANGED" then
+    local rec = RecordSighting("target")
+    if rec and UnitExists("target") and not (UnitIsDead and UnitIsDead("target")) then
+      combatTarget = { name = rec.name, guid = UnitGUID and UnitGUID("target") or nil }
+    else
+      combatTarget = nil
+    end
+
+  elseif event == "UPDATE_MOUSEOVER_UNIT" then
+    RecordSighting("mouseover")
+
+  elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+    OnCombatLog()
+
+  elseif event == "UNIT_SPELLCAST_START" then
+    if arg1 == "player" then
+      -- remember the player's cast name now; by SUCCEEDED it is gone
+      if UnitCastingInfo then
+        local ok, s = pcall(UnitCastingInfo, "player")
+        if ok then lastPlayerCast = s end
+      end
+    else
+      OnUnitSpellcast(arg1)
+    end
+
+  elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+    if arg1 == "player" then
+      if lastPlayerCast == "Skinning" then
+        lastSkinAt = GetTime and GetTime() or 0
+      end
+      lastPlayerCast = nil
+    else
+      OnUnitSpellcast(arg1)
+    end
+
+  elseif event == "LOOT_OPENED" then
+    OnLootOpened()
+    RefreshTitan()
+    if panel and panel:IsShown() then RefreshStatement() end
+
+  elseif event == "CHAT_MSG_MONSTER_EMOTE" or event == "CHAT_MSG_MONSTER_YELL" then
+    -- arg order differs by client generation: text and sender swap.
+    if type(arg1) == "string" and (arg1:find("%%s") or arg1:lower():find("run away") or arg1:lower():find("help")) then
+      OnMonsterEmote(arg1, arg2)
+    else
+      OnMonsterEmote(arg2, arg1)
+    end
+
+  elseif event == "CHAT_MSG_ADDON" then
+    OnAddonMessage(arg1, arg2, arg3, arg4)
+    RefreshTitan()
+
+  elseif event == "GROUP_ROSTER_UPDATE" then
+    local size = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    if size > lastGroupSize and size > 0 then
+      local channel = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
+      QueueSync(channel)
+    end
+    lastGroupSize = size
+  end
+end)
+
+-- Slash command (house rule): /imob — the addon's acronym — opens
+-- the options; it is also the way back in when the minimap button
+-- is hidden.
+SLASH_IDEALMONSTEROBSERVATIONBANK1 = "/imob"
+SlashCmdList["IDEALMONSTEROBSERVATIONBANK"] = function(msg)
+  msg = string.lower(tostring(msg or ""))
+  if string.find(msg, "about", 1, true) then
+    TogglePanel("about")
+  elseif string.find(msg, "news", 1, true) then
+    TogglePanel("news")
+  elseif string.find(msg, "share", 1, true) then
+    EnsureDB()
+    if string.find(msg, "off", 1, true) then
+      DB.settings.share = false
+    elseif string.find(msg, "on", 1, true) then
+      DB.settings.share = true
+    else
+      DB.settings.share = not DB.settings.share
+    end
+    Print("sharing is " .. (DB.settings.share and "ON" or "OFF") .. ".")
+  else
+    TogglePanel()
+  end
+end
