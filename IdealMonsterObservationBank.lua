@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.2"
+local VERSION = "0.1.3"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -108,6 +108,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.1.3", "The Titan Panel button answers a right-click now, with Titan's standard menu for the button — and the version shows in the Titan and minimap tooltips, like the rest of the family." },
   { "0.1.2", "Bug fix: hovering some mobs threw an error and stopped that mob being banked — this client sometimes hands addons a protected health number that cannot be compared. IMOB now skips a protected number instead of tripping over it, so banking continues. The AddOns list also shows the Ideal seal now, like the rest of the family." },
   { "0.1.1", "Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides." },
   { "0.1.0", "First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen." },
@@ -1487,7 +1488,7 @@ local function CreateMinimapButton()
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Ideal Monster Observation Bank", 1, 0.82, 0)
+    GameTooltip:SetText("Ideal Monster Observation Bank v" .. GetVersion(), 1, 0.82, 0)
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
@@ -1549,7 +1550,7 @@ local function CreateTitanButton()
       category = "Information",
       version = GetVersion(),
       menuText = "Ideal Monster Observation Bank",
-      tooltipTitle = "Ideal Monster Observation Bank",
+      tooltipTitle = "Ideal Monster Observation Bank v" .. GetVersion(),
       tooltipTextFunction = TitanTooltipText,
       buttonTextFunction = TitanButtonText,
       icon = SPYGLASS,
@@ -1570,6 +1571,32 @@ local function CreateTitanButton()
       RefreshTitan()
     end)
     btn:SetScript("OnClick", function(self, button)
+      if button == "RightButton" then
+        -- 0.1.3: right-click carved out (HQ-confirmed adaptation of
+        -- IGOLD's shipped dispatch). The old passthrough produced no
+        -- menu: TitanPanelButton_OnClick resolves to a per-plugin
+        -- Prepare-menu function, and IMOB defines none. Hide the hover
+        -- tooltips first so the menu opens in front, then let Titan's
+        -- own menu builder render the standard plugin menu from this
+        -- button's registry (title + control vars); legacy toggle as
+        -- fallback; silence anywhere the pieces don't exist.
+        local titanTooltip = TitanPanelTooltip
+        if titanTooltip and type(titanTooltip.Hide) == "function" then
+          titanTooltip:Hide()
+        end
+        local gameTooltip = GameTooltip
+        if gameTooltip and type(gameTooltip.Hide) == "function" then
+          gameTooltip:Hide()
+        end
+        local titanMenu = Titan_Menu
+        if type(titanMenu) == "table" and type(titanMenu.AddContextMenu) == "function" then
+          titanMenu.AddContextMenu(self, function() end)
+          return
+        end
+        local toggle = TitanPanelRightClickMenu_Toggle
+        if type(toggle) == "function" then toggle(self) end
+        return
+      end
       if button == "LeftButton" then TogglePanel() end
       if type(TitanPanelButton_OnClick) == "function" then
         pcall(TitanPanelButton_OnClick, self, button)
