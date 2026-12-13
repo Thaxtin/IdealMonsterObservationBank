@@ -29,7 +29,7 @@
 -- secret values) and its tooltip line was removed.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.1"
+local VERSION = "0.2.2"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -278,8 +278,13 @@ end
 -- (Jason's live BugGrabber, nameplate2, 2026-12-13). A protected
 -- string is skipped, never tripped over.
 local function PlainString(v)
-  if type(v) ~= "string" or v == "" then return nil end
+  if type(v) ~= "string" then return nil end
+  -- the secret check MUST come before any comparison: comparing a
+  -- secret string at all, even against "", throws while tainted
+  -- (0.2.1 had the empty check first and threw on exactly that —
+  -- Jason's live BugGrabber, 2026-12-13).
   if issecretvalue and issecretvalue(v) then return nil end
+  if v == "" then return nil end
   return v
 end
 
@@ -288,9 +293,9 @@ local function RecordSighting(unit)
   if not unit or not UnitExists or not UnitExists(unit) then return nil end
   if UnitIsPlayer and UnitIsPlayer(unit) then return nil end
   if UnitIsUnit and UnitIsUnit(unit, "player") then return nil end
-  local name = UnitName and UnitName(unit)
-  if type(name) ~= "string" or name == "" or name == UNKNOWNOBJECT then return nil end
-  local ctype = UnitCreatureType and UnitCreatureType(unit) or nil
+  local name = PlainString(UnitName and UnitName(unit) or nil)
+  if not name or name == UNKNOWNOBJECT then return nil end
+  local ctype = PlainString(UnitCreatureType and UnitCreatureType(unit) or nil)
   if ctype == "Critter" then return nil end -- critters are not banked
   -- Friendly NPCs (quest givers, townsfolk) are not banked from a
   -- mouseover; the bank is for mobs. Neutral wildlife still counts.
@@ -302,7 +307,7 @@ local function RecordSighting(unit)
   local changed = false
   -- Throttle the sighting COUNT: hovering the same mob (or a tooltip
   -- refreshing on it) is one sighting, not five. Facts still update.
-  local sightGUID = UnitGUID and UnitGUID(unit) or nil
+  local sightGUID = PlainString(UnitGUID and UnitGUID(unit) or nil)
   local nowS = GetTime and GetTime() or 0
   if sightGUID and sightGUID == lastSightGUID and (nowS - lastSightAt) < 2 then
     -- same mob, moments later: facts below still refresh, count stands
@@ -318,9 +323,9 @@ local function RecordSighting(unit)
     if not rec.lvlMax or lvl > rec.lvlMax then rec.lvlMax = lvl changed = true end
   end
   if ctype and rec.ctype ~= ctype then rec.ctype = ctype changed = true end
-  local family = UnitCreatureFamily and UnitCreatureFamily(unit) or nil
-  if family and family ~= "" and rec.family ~= family then rec.family = family changed = true end
-  local class = UnitClassification and UnitClassification(unit) or nil
+  local family = PlainString(UnitCreatureFamily and UnitCreatureFamily(unit) or nil)
+  if family and rec.family ~= family then rec.family = family changed = true end
+  local class = PlainString(UnitClassification and UnitClassification(unit) or nil)
   if class and class ~= "normal" and rec.class ~= class then rec.class = class changed = true end
   local hp = PlainNumber(UnitHealthMax and UnitHealthMax(unit) or nil)
   if hp and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
@@ -578,9 +583,10 @@ end
 local castPollAt = 0
 local function PollPlayerCast()
   if not UnitCastingInfo then lastPlayerCast = nil return end
-  local ok, spell = pcall(UnitCastingInfo, "player")
+  local ok, rawSpell = pcall(UnitCastingInfo, "player")
   if not ok then return end
-  if type(spell) == "string" and spell ~= "" then
+  local spell = PlainString(rawSpell)
+  if spell then
     lastPlayerCast = spell
   elseif lastPlayerCast then
     if lastPlayerCast == "Skinning" then

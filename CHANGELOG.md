@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.2
+Bug fix: the copy-protection check itself stumbled — it compared a protected name before checking whether it was protected. The order is fixed, and every name-like value the game hands IMOB now passes the same check in the safe order.
+
 ## 0.2.1
 Bug fix: casting mobs no longer trip an error. Some cast details arrive copy-protected from the game; IMOB now skips the protected ones quietly instead of stumbling over them, and reads the spell's name from the mob's own cast bar when the direct route is protected.
 
