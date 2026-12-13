@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.4"
+local VERSION = "0.1.5"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
