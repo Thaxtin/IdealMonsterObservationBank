@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.1.6
+Bug fix: the tooltip lines stay put now. They were appearing and vanishing at random on the same mob — this client rebuilds an open tooltip as the mob's health changes, wiping added lines, and IMOB's guard against doubling them stopped it putting them back. IMOB now checks the tooltip itself for its own header, so wiped lines are re-added and surviving lines are never doubled.
+
 ## 0.1.5
 Bug fix: IMOB's lines now actually reach your mob tooltips. The bank was filling and saving, but the lines rode on an older tooltip hook this client never calls — they now also come through the modern tooltip route other Forever addons use, so hovering a banked mob shows what IMOB knows about it.
 

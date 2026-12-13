@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.5"
+local VERSION = "0.1.6"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -772,9 +772,24 @@ local function AddBankLines(tooltip, unit)
   if not name then return end
   local rec = GetRecord(name, false)
   if not rec then return end
-  if tooltip._imobUnit == name and tooltip._imobDone then return end
+  -- Already-on guard (0.1.6): this client's unit tooltip REBUILDS in
+  -- place while it stays up (health ticks during a fight), and each
+  -- rebuild wipes lines added to it. The old shown-flag guard blocked
+  -- re-adding after a rebuild until the tooltip hid — Jason watched
+  -- the bank lines pop in and out at random on the same mob a second
+  -- apart (2026-12-13). So don't trust a flag: look at the tooltip
+  -- itself. If our header is already among its lines, they survived;
+  -- if a rebuild wiped them, the header is gone and we add them anew.
+  local tipName = tooltip.GetName and tooltip:GetName()
+  if tipName and tooltip.NumLines then
+    for i = 1, tooltip:NumLines() do
+      local fs = _G[tipName .. "TextLeft" .. i]
+      if fs and fs.GetText and fs:GetText() == "Ideal Monster Observation Bank" then
+        return
+      end
+    end
+  end
   tooltip._imobUnit = name
-  tooltip._imobDone = true
   local tt = DB.settings.tt
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
@@ -889,8 +904,9 @@ local function InstallTooltipHook()
   -- the legacy OnTooltipSetUnit script evidently never fires here:
   -- Jason's bank filled and saved on 0.1.4 while the standard
   -- tooltip stayed bare, TipTac on or off (2026-12-13). Both doors
-  -- run the same body; AddBankLines' shown-guard keeps a tooltip
-  -- that somehow comes through both from doubling its lines.
+  -- run the same body; AddBankLines' already-on check (it scans the
+  -- tooltip for its own header) keeps a tooltip that somehow comes
+  -- through both doors from doubling its lines.
   local function OnUnitTooltip(self)
     pcall(function()
       local _, unit = self:GetUnit()
