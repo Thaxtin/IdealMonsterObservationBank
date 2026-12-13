@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.3"
+local VERSION = "0.1.4"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -108,6 +108,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
   { "0.1.3", "The Titan Panel button answers a right-click now, with Titan's standard menu for the button — and the version shows in the Titan and minimap tooltips, like the rest of the family." },
   { "0.1.2", "Bug fix: hovering some mobs threw an error and stopped that mob being banked — this client sometimes hands addons a protected health number that cannot be compared. IMOB now skips a protected number instead of tripping over it, so banking continues. The AddOns list also shows the Ideal seal now, like the rest of the family." },
   { "0.1.1", "Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides." },
@@ -1614,7 +1615,9 @@ local guildSyncAt = nil
 local lastGroupSize = 0
 
 local ev = CreateFrame("Frame")
+ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_LOGOUT")
 ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 ev:RegisterEvent("LOOT_OPENED")
@@ -1659,7 +1662,28 @@ ev:SetScript("OnUpdate", function(self, elapsed)
 end)
 
 ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
-  if event == "PLAYER_LOGIN" then
+  if event == "ADDON_LOADED" and arg1 == ADDON then
+    -- 0.1.4 SAVE FIX. Jason's save file came back from his own disk
+    -- as an empty table (40 bytes) while his sessions demonstrably
+    -- held settings in memory: on this client the save global the
+    -- game writes at exit is not the table a file-scope capture
+    -- binds — the family addons that persist (IDLE, IRS) work
+    -- through the global itself, rebound at runtime. So: rebind DB
+    -- to the global HERE, after the client's save machinery has
+    -- run, and merge defaults into that table.
+    if type(IdealMonsterObservationBankDB) ~= "table" then
+      IdealMonsterObservationBankDB = {}
+    end
+    DB = IdealMonsterObservationBankDB
+    EnsureDB()
+
+  elseif event == "PLAYER_LOGOUT" then
+    -- Last word before the game serialises the save: the table the
+    -- session actually used IS the global it writes. Under any
+    -- load-order behaviour this makes the written file ours.
+    if type(DB) == "table" then IdealMonsterObservationBankDB = DB end
+
+  elseif event == "PLAYER_LOGIN" then
     AnnounceUpdate() -- before defaults: fresh-install detection (IDLE pattern)
     EnsureDB()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
