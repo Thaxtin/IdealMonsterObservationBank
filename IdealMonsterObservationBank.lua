@@ -29,7 +29,7 @@
 -- secret values) and its tooltip line was removed.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.0"
+local VERSION = "0.2.1"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -271,6 +271,18 @@ local function PlainNumber(v)
   return v
 end
 
+-- PlainString is PlainNumber's twin for strings (0.2.1): a secret
+-- string cannot be a table key, cannot be compared, and cannot be
+-- saved — the 0.2.0 cast handler indexed its dedupe set with the
+-- cast GUID and threw whenever the client handed it a secret one
+-- (Jason's live BugGrabber, nameplate2, 2026-12-13). A protected
+-- string is skipped, never tripped over.
+local function PlainString(v)
+  if type(v) ~= "string" or v == "" then return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+
 -- Bank the simple facts from a unit (target / mouseover / nameplate).
 local function RecordSighting(unit)
   if not unit or not UnitExists or not UnitExists(unit) then return nil end
@@ -411,10 +423,12 @@ local guidNames = {}
 local guidOrder = {}
 local function NoteUnitGUID(unit)
   if not unit or not UnitGUID or not UnitName then return end
-  local okG, guid = pcall(UnitGUID, unit)
-  if not okG or type(guid) ~= "string" or guid == "" then return end
-  local okN, name = pcall(UnitName, unit)
-  if not okN or type(name) ~= "string" or name == "" then return end
+  local okG, rawGuid = pcall(UnitGUID, unit)
+  local guid = okG and PlainString(rawGuid) or nil
+  if not guid then return end
+  local okN, rawName = pcall(UnitName, unit)
+  local name = okN and PlainString(rawName) or nil
+  if not name then return end
   if not guidNames[guid] then
     guidOrder[#guidOrder + 1] = guid
     while #guidOrder > 200 do
@@ -427,14 +441,17 @@ end
 local function GroupGUID(unit)
   if not UnitGUID then return nil end
   local ok, guid = pcall(UnitGUID, unit)
-  if ok and type(guid) == "string" then return guid end
+  if ok then return PlainString(guid) end
   return nil
 end
 
 -- PARTY_KILL(killerGUID, victimGUID): credit the victim when the
 -- killer is us, our pet, or anyone in our party/raid.
 local function OnPartyKill(killerGUID, victimGUID)
-  if type(killerGUID) ~= "string" or type(victimGUID) ~= "string" then return end
+  -- a secret GUID cannot be compared or used as a key (0.2.1): the
+  -- kill is skipped on this wire; the XP line still credits it.
+  killerGUID, victimGUID = PlainString(killerGUID), PlainString(victimGUID)
+  if not killerGUID or not victimGUID then return end
   local name = guidNames[victimGUID]
   if not name then return end
   if killerGUID == GroupGUID("player") or killerGUID == GroupGUID("pet") then
@@ -490,33 +507,43 @@ local function BankCast(rec, spell)
   end
 end
 
--- Casts (UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED): START
--- and SUCCEEDED both fire for one cast, so a small cast-GUID set
--- dedupes them (cleared when it passes ~100 entries). Only casts
--- by a unit in our fight are recorded: our current target by name,
--- or a target/mouseover/focus/nameplate unit token.
-local castSeen = {}
-local castSeenCount = 0
+-- Casts (UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED). No
+-- dedupe set: START and SUCCEEDED both fire for one cast, but
+-- BankCast writes into a set, so hearing a cast twice banks it
+-- once — and the cast GUID cannot key a set anyway, because on
+-- this client it can arrive as a secret string (the 0.2.0 crash:
+-- indexing with it threw; Jason's BugGrabber, 2026-12-13). The
+-- spell ID can be a secret number too, so the name comes from
+-- GetSpellInfo only when the ID is plain, and otherwise from the
+-- unit's own cast bar (UnitCastingInfo / UnitChannelInfo), which
+-- names the cast in progress. A name that is itself secret is
+-- skipped — it could not be saved or compared. Only casts by a
+-- unit in our fight are recorded: our current target by name, or
+-- a target/mouseover/focus/nameplate unit token.
 local function OnUnitSpellcast(unit, castGUID, spellID)
   if type(unit) ~= "string" or not UnitName then return end
-  if castGUID ~= nil then
-    if castSeen[castGUID] then return end
-    castSeen[castGUID] = true
-    castSeenCount = castSeenCount + 1
-    if castSeenCount > 100 then
-      castSeen = {}
-      castSeenCount = 0
-    end
-  end
   local ours = unit == "target" or unit == "mouseover" or unit == "focus"
     or unit:sub(1, 9) == "nameplate"
-  local okN, name = pcall(UnitName, unit)
-  if not okN or type(name) ~= "string" or name == "" then return end
+  local okN, rawName = pcall(UnitName, unit)
+  local name = okN and PlainString(rawName) or nil
+  if not name then return end
   if not ours and combatTarget and name == combatTarget.name then ours = true end
   if not ours then return end
-  if not GetSpellInfo or spellID == nil then return end
-  local okS, spellName = pcall(GetSpellInfo, spellID)
-  if not okS or type(spellName) ~= "string" or spellName == "" then return end
+  local spellName = nil
+  local plainID = PlainNumber(spellID)
+  if plainID and GetSpellInfo then
+    local okS, rawSpell = pcall(GetSpellInfo, plainID)
+    if okS then spellName = PlainString(rawSpell) end
+  end
+  if not spellName and UnitCastingInfo then
+    local okC, rawCast = pcall(UnitCastingInfo, unit)
+    if okC then spellName = PlainString(rawCast) end
+  end
+  if not spellName and UnitChannelInfo then
+    local okH, rawChan = pcall(UnitChannelInfo, unit)
+    if okH then spellName = PlainString(rawChan) end
+  end
+  if not spellName then return end
   local rec = GetRecord(name, false)
   if not rec then return end
   BankCast(rec, spellName)
@@ -1617,7 +1644,11 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
 
   elseif event == "UNIT_DIED" then
     -- CreditKill clears combatTarget itself when the names match.
-    if combatTarget and combatTarget.guid and arg1 == combatTarget.guid then
+    -- A secret dead-unit GUID cannot be compared (0.2.1) — skipped;
+    -- the XP line and PARTY_KILL still credit the kill.
+    local deadGUID = PlainString(arg1)
+    if combatTarget and combatTarget.guid and deadGUID
+      and deadGUID == combatTarget.guid then
       CreditKill(combatTarget.name)
     end
 

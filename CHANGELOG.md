@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.1
+Bug fix: casting mobs no longer trip an error. Some cast details arrive copy-protected from the game; IMOB now skips the protected ones quietly instead of stumbling over them, and reads the spell's name from the mob's own cast bar when the direct route is protected.
+
 ## 0.2.0
 IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever.
 
