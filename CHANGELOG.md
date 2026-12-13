@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.1.5
+Bug fix: IMOB's lines now actually reach your mob tooltips. The bank was filling and saving, but the lines rode on an older tooltip hook this client never calls — they now also come through the modern tooltip route other Forever addons use, so hovering a banked mob shows what IMOB knows about it.
+
 ## 0.1.4
 Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does.
 

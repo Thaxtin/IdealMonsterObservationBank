@@ -881,18 +881,31 @@ end
 local function InstallTooltipHook()
   if not GameTooltip or type(GameTooltip.SetScript) ~= "function" then return end
   if GameTooltip._imobHooked then return end
+  -- One body, two doors (0.1.5). The legacy door is the SetScript
+  -- chain below. The modern door is TooltipDataProcessor's unit
+  -- post-call — the route the family's audit found shipped Forever
+  -- addons using for unit-tooltip lines on this engine (a creator
+  -- line added to unit tooltips, with secret-value guards), while
+  -- the legacy OnTooltipSetUnit script evidently never fires here:
+  -- Jason's bank filled and saved on 0.1.4 while the standard
+  -- tooltip stayed bare, TipTac on or off (2026-12-13). Both doors
+  -- run the same body; AddBankLines' shown-guard keeps a tooltip
+  -- that somehow comes through both from doubling its lines.
+  local function OnUnitTooltip(self)
+    pcall(function()
+      local _, unit = self:GetUnit()
+      if unit then
+        local rec = RecordSighting(unit)
+        AddBankLines(self, unit)
+        if rec then ScanBeastLore(unit, rec) end
+      end
+    end)
+  end
   local ok = pcall(function()
     local oldSetUnit = GameTooltip:GetScript("OnTooltipSetUnit")
     GameTooltip:SetScript("OnTooltipSetUnit", function(self)
       if oldSetUnit then pcall(oldSetUnit, self) end
-      pcall(function()
-        local _, unit = self:GetUnit()
-        if unit then
-          local rec = RecordSighting(unit)
-          AddBankLines(self, unit)
-          if rec then ScanBeastLore(unit, rec) end
-        end
-      end)
+      OnUnitTooltip(self)
     end)
     local oldHide = GameTooltip:GetScript("OnHide")
     GameTooltip:SetScript("OnHide", function(self)
@@ -902,6 +915,15 @@ local function InstallTooltipHook()
     end)
   end)
   if ok then GameTooltip._imobHooked = true end
+  -- The modern door, separately guarded so its absence or failure
+  -- can never touch the legacy chain above.
+  pcall(function()
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
+      and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+      TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit,
+        function(self) OnUnitTooltip(self) end)
+    end
+  end)
 end
 
 -- ------------------------------------------------------------------
