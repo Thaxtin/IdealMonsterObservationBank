@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.0
+IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever.
+
 ## 0.1.8
 Bug fix: a mob that enrages now gets its "Enrages" tooltip line. The game announces an enrage with an emote — "becomes enraged!" — and IMOB was listening on that channel without recognising the wording, so the fact was never banked.
 
