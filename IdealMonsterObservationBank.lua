@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.1"
+local VERSION = "0.1.2"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -108,6 +108,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.1.2", "Bug fix: hovering some mobs threw an error and stopped that mob being banked — this client sometimes hands addons a protected health number that cannot be compared. IMOB now skips a protected number instead of tripping over it, so banking continues. The AddOns list also shows the Ideal seal now, like the rest of the family." },
   { "0.1.1", "Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides." },
   { "0.1.0", "First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen." },
 }
@@ -247,6 +248,18 @@ local function ZoneName()
   return z
 end
 
+-- 0.1.2: this client can hand addons a "secret" number for a unit's
+-- health (and, in the same family, its level or reaction): reading it
+-- is fine, but comparing it throws and kills the sighting mid-bank
+-- (Jason's live BugGrabber, 2026-12-13: UnitHealthMax on a mouseover).
+-- PlainNumber returns the value only when it is safe to compare, so a
+-- protected number is skipped, never tripped over.
+local function PlainNumber(v)
+  if type(v) ~= "number" then return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
+  return v
+end
+
 -- Bank the simple facts from a unit (target / mouseover / nameplate).
 local function RecordSighting(unit)
   if not unit or not UnitExists or not UnitExists(unit) then return nil end
@@ -258,7 +271,7 @@ local function RecordSighting(unit)
   if ctype == "Critter" then return nil end -- critters are not banked
   -- Friendly NPCs (quest givers, townsfolk) are not banked from a
   -- mouseover; the bank is for mobs. Neutral wildlife still counts.
-  local reaction = UnitReaction and UnitReaction(unit, "player") or nil
+  local reaction = PlainNumber(UnitReaction and UnitReaction(unit, "player") or nil)
   if reaction and reaction >= 5 then return nil end
   local isNew = DB.mobs[name] == nil
   local rec = GetRecord(name, true)
@@ -276,8 +289,8 @@ local function RecordSighting(unit)
   end
   local zone = ZoneName()
   if zone and not rec.zones[zone] then rec.zones[zone] = true changed = true end
-  local lvl = UnitLevel and UnitLevel(unit) or nil
-  if type(lvl) == "number" and lvl > 0 then
+  local lvl = PlainNumber(UnitLevel and UnitLevel(unit) or nil)
+  if lvl and lvl > 0 then
     if not rec.lvlMin or lvl < rec.lvlMin then rec.lvlMin = lvl changed = true end
     if not rec.lvlMax or lvl > rec.lvlMax then rec.lvlMax = lvl changed = true end
   end
@@ -286,8 +299,8 @@ local function RecordSighting(unit)
   if family and family ~= "" and rec.family ~= family then rec.family = family changed = true end
   local class = UnitClassification and UnitClassification(unit) or nil
   if class and class ~= "normal" and rec.class ~= class then rec.class = class changed = true end
-  local hp = UnitHealthMax and UnitHealthMax(unit) or nil
-  if type(hp) == "number" and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
+  local hp = PlainNumber(UnitHealthMax and UnitHealthMax(unit) or nil)
+  if hp and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
     rec.hpMax = hp changed = true
   end
   if isNew then

@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.1.2
+Bug fix: hovering some mobs threw an error and stopped that mob being banked — this client sometimes hands addons a protected health number that cannot be compared. IMOB now skips a protected number instead of tripping over it, so banking continues. The AddOns list also shows the Ideal seal now, like the rest of the family.
+
 ## 0.1.1
 Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides.
 
