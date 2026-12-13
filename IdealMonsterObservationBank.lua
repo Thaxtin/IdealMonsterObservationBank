@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.6"
+local VERSION = "0.1.7"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -794,6 +794,12 @@ local function AddBankLines(tooltip, unit)
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
   tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
+  -- Long lists (casts, drops, skins, zones, diet) are full-width
+  -- lines, never right-column double lines (0.1.7): a wrapped
+  -- right column collides with the next line's right value —
+  -- Jason's screenshot showed Levels seen's "32-33" printed over
+  -- the wrapped Drops text (2026-12-13). Full-width lines wrap
+  -- cleanly; short values keep the two-column look.
   if tt.health and rec.hpMax then
     tooltip:AddDoubleLine("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
@@ -811,7 +817,7 @@ local function AddBankLines(tooltip, unit)
   if tt.casts then
     local casts = SortedSetKeys(rec.casts, 6)
     if #casts > 0 then
-      tooltip:AddDoubleLine("Casts", table.concat(casts, ", "), 0.9, 0.9, 0.9, 0.85, 0.9, 1, true)
+      tooltip:AddLine("Casts: " .. table.concat(casts, ", "), 0.85, 0.9, 1, true)
     end
   end
   if tt.runs and rec.flags.runs then
@@ -844,14 +850,14 @@ local function AddBankLines(tooltip, unit)
       for _, item in ipairs(drops) do
         parts[#parts + 1] = item .. " x" .. (rec.drops[item] or 1)
       end
-      tooltip:AddDoubleLine("Drops seen", table.concat(parts, ", "), 0.9, 0.9, 0.9, 0.8, 1, 0.8, true)
+      tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
     end
   end
   if tt.skin and rec.flags.skinnable then
     local skins = SortedKeysByCount(rec.skinDrops, 2)
     local text = "Yes"
     if #skins > 0 then text = "Yes — " .. table.concat(skins, ", ") end
-    tooltip:AddDoubleLine("Skinnable", text, 0.9, 0.9, 0.9, 0.8, 1, 0.8, true)
+    tooltip:AddLine("Skinnable: " .. text, 0.8, 1, 0.8, true)
   end
   if tt.beast and rec.ctype == "Beast" then
     if rec.flags.tameable then
@@ -860,7 +866,7 @@ local function AddBankLines(tooltip, unit)
       tooltip:AddLine(text, 0.8, 1, 0.8, true)
     end
     if tt.diet and rec.diet then
-      tooltip:AddDoubleLine("Eats", rec.diet, 0.9, 0.9, 0.9, 1, 1, 1, true)
+      tooltip:AddLine("Eats: " .. rec.diet, 1, 1, 1, true)
     end
   end
   if tt.levelRange and rec.lvlMin then
@@ -871,7 +877,7 @@ local function AddBankLines(tooltip, unit)
   if tt.zones then
     local zones = SortedSetKeys(rec.zones, 4)
     if #zones > 0 then
-      tooltip:AddDoubleLine("Seen in", table.concat(zones, ", "), 0.9, 0.9, 0.9, 1, 1, 1, true)
+      tooltip:AddLine("Seen in: " .. table.concat(zones, ", "), 1, 1, 1, true)
     end
   end
   if tt.counts then

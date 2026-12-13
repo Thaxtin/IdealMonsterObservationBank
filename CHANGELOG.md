@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.1.7
+Bug fix: long lists in the tooltip no longer overlap the line beneath them. Drops, casts, skinning results, zones and diet now run full-width, so a long list wraps cleanly instead of colliding with the next line's numbers.
+
 ## 0.1.6
 Bug fix: the tooltip lines stay put now. They were appearing and vanishing at random on the same mob — this client rebuilds an open tooltip as the mob's health changes, wiping added lines, and IMOB's guard against doubling them stopped it putting them back. IMOB now checks the tooltip itself for its own header, so wiped lines are re-added and surviving lines are never doubled.
 
