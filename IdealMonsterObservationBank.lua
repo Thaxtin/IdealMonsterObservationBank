@@ -20,7 +20,7 @@
 -- route), and every risky hook is pcall'd and installed last.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.1.7"
+local VERSION = "0.1.8"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -756,6 +756,13 @@ local function OnMonsterEmote(text, sender)
     if not rec.flags.runs then rec.flags.runs = true MarkDirty(rec) end
   elseif lower:find("calls for help", 1, true) or lower:find("call for help", 1, true) then
     if not rec.flags.help then rec.flags.help = true MarkDirty(rec) end
+  elseif lower:find("enraged", 1, true) then
+    -- "%s becomes enraged!" — this client's own emote wording for a
+    -- mob enraging (Jason's chat, Hatefury Hellcaller, 2026-12-13).
+    -- The cast-name and aura-gain wires never see it; the emote is
+    -- the announcement, and until 0.1.8 this handler had no branch
+    -- for it, so the flag never set and the line never showed.
+    if not rec.flags.enrage then rec.flags.enrage = true MarkDirty(rec) end
   end
 end
 

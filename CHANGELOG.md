@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.1.8
+Bug fix: a mob that enrages now gets its "Enrages" tooltip line. The game announces an enrage with an emote — "becomes enraged!" — and IMOB was listening on that channel without recognising the wording, so the fact was never banked.
+
 ## 0.1.7
 Bug fix: long lists in the tooltip no longer overlap the line beneath them. Drops, casts, skinning results, zones and diet now run full-width, so a long list wraps cleanly instead of colliding with the next line's numbers.
 
