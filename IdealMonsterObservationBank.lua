@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.4"
+local VERSION = "0.2.5"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -131,6 +131,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
@@ -1405,7 +1406,7 @@ local function CreateMinimapButton()
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("Ideal Monster Observation Bank v" .. GetVersion(), 1, 0.82, 0)
+    GameTooltip:SetText("IMOB v" .. GetVersion(), 1, 0.82, 0)
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
@@ -1467,7 +1468,7 @@ local function CreateTitanButton()
       category = "Information",
       version = GetVersion(),
       menuText = "Ideal Monster Observation Bank",
-      tooltipTitle = "Ideal Monster Observation Bank v" .. GetVersion(),
+      tooltipTitle = "IMOB v" .. GetVersion(),
       tooltipTextFunction = TitanTooltipText,
       buttonTextFunction = TitanButtonText,
       icon = SPYGLASS,

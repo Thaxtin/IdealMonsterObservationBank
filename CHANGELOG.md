@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.5
+Button mirror (family rule, 2026-12-14): the Titan and minimap tooltips both open with the short name and the version ("IMOB v0.2.5", read from the .toc) — previously both opened with the full name. The Titan bar text already carried the short name under the standing exception.
+
 ## 0.2.4
 Wording: the options list now says what each tick actually controls — "Casts spells" instead of "What it casts", "Combat style" instead of the four-style list, and separate ticks for heals (shown when banked or shared) and enrages (learned live).
 
