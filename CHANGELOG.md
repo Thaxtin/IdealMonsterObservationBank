@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.3
+Two corrections from live testing. IMOB now banks that a mob casts spells — shown as "Casts spells" and the Spellcaster style — because a mob's spell names are copy-protected in WoW Forever and can never be read. And the Melee style labels banked so far have been cleared: the signal behind them marked damage taken, not melee dealt, so they were guesses dressed as facts. A side effect of the same protection: whether a mob heals itself can no longer be learned either — it was read from spell names. Banked and shared heal flags still show.
+
 ## 0.2.2
 Bug fix: the copy-protection check itself stumbled — it compared a protected name before checking whether it was protected. The order is fixed, and every name-like value the game hands IMOB now passes the same check in the safe order.
 

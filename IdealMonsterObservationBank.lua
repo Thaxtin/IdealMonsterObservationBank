@@ -24,12 +24,16 @@
 -- the 0.1.1 chat-parse layer could never fire and kills, casts
 -- and combat style never banked. Fight facts now ride the wires
 -- the probe verified live: the XP-gain death line, PARTY_KILL,
--- UNIT_DIED, UNIT_SPELLCAST_START/SUCCEEDED and UNIT_COMBAT.
--- Damage range is unlearnable here (UNIT_COMBAT amounts are
--- secret values) and its tooltip line was removed.
+-- UNIT_DIED and UNIT_SPELLCAST_START/SUCCEEDED.
+-- Damage range is unlearnable here and its tooltip line was
+-- removed. 0.2.3: the caster census (IPROBE v0.17.37) proved a
+-- hostile mob's spell identity is secret at every source, so
+-- casts bank as occurrence only; and UNIT_COMBAT's WOUND proved
+-- to mark damage taken, not melee dealt, so the melee style
+-- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.2"
+local VERSION = "0.2.3"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -73,6 +77,16 @@ local function EnsureDB()
     if s.tt[k] == nil then s.tt[k] = v end
   end
   if type(DB.mobs) ~= "table" then DB.mobs = {} end
+  -- 0.2.3 (Jason's decision, 2026-12-13): clear the banked melee
+  -- style flags. They were written by UNIT_COMBAT's WOUND, which
+  -- the caster census showed fires on damage TAKEN, not melee
+  -- dealt — the wire cannot support the fact. Runs at every load
+  -- so a flag merged in from an older build goes the same way.
+  for _, m in pairs(DB.mobs) do
+    if type(m) == "table" and type(m.styles) == "table" then
+      m.styles.melee = nil
+    end
+  end
   if type(DB.stats) ~= "table" then DB.stats = {} end
   if type(DB.stats.deposited) ~= "number" then DB.stats.deposited = 0 end
   if type(DB.stats.received) ~= "number" then DB.stats.received = 0 end
@@ -116,6 +130,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
   { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
   { "0.1.3", "The Titan Panel button answers a right-click now, with Titan's standard menu for the button — and the version shows in the Titan and minimap tooltips, like the rest of the family." },
@@ -385,12 +400,11 @@ end
 --     from target/mouseover sightings names the victim.
 --   * UNIT_DIED -- the dead unit's GUID; matched against the
 --     current fight target's GUID.
---   * UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED -- unit
---     token, cast GUID and a readable spellID; the spell name
---     comes from GetSpellInfo.
---   * UNIT_COMBAT -- the action string ("WOUND") is readable and
---     is melee evidence; its amount argument is a SECRET value on
---     this client and is never read, compared, or stored.
+--   * UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED -- the
+--     cast OCCURRENCE is bankable; the spell's identity is a
+--     secret value for hostile mobs at every source the caster
+--     census checked (event spellID, GetSpellInfo, cast-bar
+--     name), so no name is ever read from these events.
 -- Damage range is gone: no wire on this client carries a readable
 -- damage number (UNIT_COMBAT amounts are secret, the spell-chat
 -- family does not exist, the combat log is forbidden), so the
@@ -481,96 +495,48 @@ local function ParseXPDeathLine(msg)
   if name then CreditKill(name) end
 end
 
-local HEAL_WORDS = { "Heal", "Renew", "Regeneration", "Rejuvenation", "Mend", "Restor" }
-
-local function BankCast(rec, spell)
-  if type(spell) ~= "string" or spell == "" then return end
-  if not rec.casts[spell] then
-    rec.casts[spell] = true
-    rec.styles.cast = true
-    MarkDirty(rec)
-  end
-  -- a cast named Enrage/Frenzy is also the enrage flag's evidence
-  if (spell:find("Enrage", 1, true) or spell:find("Frenzy", 1, true))
-    and not rec.flags.enrage then
-    rec.flags.enrage = true
-    MarkDirty(rec)
-  end
-  -- a heal-named cast is the self-heal flag's evidence: the cast
-  -- events carry no target, and a mob casting a heal in a fight is
-  -- healing itself or its own side -- banked as the settled
-  -- "heals itself" fact, the same call the old heal parser made
-  -- for self-targeted heals.
-  if not rec.flags.selfHeal then
-    for _, w in ipairs(HEAL_WORDS) do
-      if spell:find(w, 1, true) then
-        rec.flags.selfHeal = true
-        MarkDirty(rec)
-        break
-      end
-    end
-  end
-end
-
--- Casts (UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED). No
--- dedupe set: START and SUCCEEDED both fire for one cast, but
--- BankCast writes into a set, so hearing a cast twice banks it
--- once — and the cast GUID cannot key a set anyway, because on
--- this client it can arrive as a secret string (the 0.2.0 crash:
--- indexing with it threw; Jason's BugGrabber, 2026-12-13). The
--- spell ID can be a secret number too, so the name comes from
--- GetSpellInfo only when the ID is plain, and otherwise from the
--- unit's own cast bar (UnitCastingInfo / UnitChannelInfo), which
--- names the cast in progress. A name that is itself secret is
--- skipped — it could not be saved or compared. Only casts by a
--- unit in our fight are recorded: our current target by name, or
--- a target/mouseover/focus/nameplate unit token.
+-- Casts (UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED), as of
+-- 0.2.3: OCCURRENCE ONLY. The Lab's caster census (IPROBE v0.17.37,
+-- two of Jason's sessions, zero exceptions) proved a hostile mob's
+-- spell identity is a secret value on this client at every source
+-- — the event's spell ID, GetSpellInfo on it, and the unit's cast
+-- bar name all read secret for enemy casts, while own-side casts
+-- read plain. So IMOB banks THAT a mob casts, never WHAT: the
+-- event firing for a unit in our fight sets styles.cast, which is
+-- what StyleLabel renders as Spellcaster. The named-casts table
+-- and its tooltip line stay (a record could still arrive by
+-- sharing), they just have no local feeder. Collateral, stated
+-- plainly: the cast-name paths were also the last feeders for the
+-- enrage-by-cast-name and self-heal flags — the enrage flag keeps
+-- its emote feeder; self-heal can no longer be learned locally
+-- (banked and shared flags still render, as with immunities).
 local function OnUnitSpellcast(unit, castGUID, spellID)
   if type(unit) ~= "string" or not UnitName then return end
   local ours = unit == "target" or unit == "mouseover" or unit == "focus"
-    or unit:sub(1, 9) == "nameplate"
+    or unit == "softenemy" or unit:sub(1, 9) == "nameplate"
   local okN, rawName = pcall(UnitName, unit)
   local name = okN and PlainString(rawName) or nil
   if not name then return end
   if not ours and combatTarget and name == combatTarget.name then ours = true end
   if not ours then return end
-  local spellName = nil
-  local plainID = PlainNumber(spellID)
-  if plainID and GetSpellInfo then
-    local okS, rawSpell = pcall(GetSpellInfo, plainID)
-    if okS then spellName = PlainString(rawSpell) end
-  end
-  if not spellName and UnitCastingInfo then
-    local okC, rawCast = pcall(UnitCastingInfo, unit)
-    if okC then spellName = PlainString(rawCast) end
-  end
-  if not spellName and UnitChannelInfo then
-    local okH, rawChan = pcall(UnitChannelInfo, unit)
-    if okH then spellName = PlainString(rawChan) end
-  end
-  if not spellName then return end
   local rec = GetRecord(name, false)
   if not rec then return end
-  BankCast(rec, spellName)
-end
-
--- Combat style, melee side (UNIT_COMBAT): a WOUND action landing
--- on the player or their pet while a fight target is set is melee
--- evidence for that target. The amount argument is a secret value
--- on this client and is never passed in here, let alone read.
--- StyleLabel renders the banked set as one label, as before:
--- melee alone reads Melee, casts alone Spellcaster, both Hybrid.
-local function OnUnitCombat(unit, action)
-  if unit ~= "player" and unit ~= "pet" then return end
-  if action ~= "WOUND" then return end
-  if not combatTarget then return end
-  local rec = GetRecord(combatTarget.name, false)
-  if not rec then return end
-  if not rec.styles.melee then
-    rec.styles.melee = true
+  if not rec.styles.cast then
+    rec.styles.cast = true
     MarkDirty(rec)
   end
 end
+
+-- Combat style, melee side: REMOVED in 0.2.3. UNIT_COMBAT's WOUND
+-- was banked as melee evidence in 0.2.0–0.2.2, but the Lab's
+-- caster census tallied it: WOUND fires on every unit that TOOK
+-- damage — spell hits on the pet included — so it never proved
+-- the target dealt melee damage. The banked melee flags it wrote
+-- are cleared at load (EnsureDB) on Jason's decision (2026-12-13):
+-- a wire that cannot support the fact does not get to keep it.
+-- Style now rests on cast occurrence alone (Spellcaster); a real
+-- melee signal, if one is ever proven on this client, can earn
+-- the Melee label back.
 
 -- Skinning detection still polls the player's own cast bar (the
 -- 0.2.0 UNIT_SPELLCAST wires are spent on mob casts, and catching
@@ -718,6 +684,10 @@ local function AddBankLines(tooltip, unit)
     local casts = SortedSetKeys(rec.casts, 6)
     if #casts > 0 then
       tooltip:AddLine("Casts: " .. table.concat(casts, ", "), 0.85, 0.9, 1, true)
+    elseif rec.styles.cast then
+      -- occurrence only (0.2.3): a hostile mob's spell names are
+      -- secret values on this client; that it casts is the fact.
+      tooltip:AddLine("Casts spells", 0.85, 0.9, 1)
     end
   end
   if tt.runs and rec.flags.runs then
@@ -863,8 +833,8 @@ end
 local function SerializeRecord(rec)
   local zones = table.concat(SortedSetKeys(rec.zones), ",")
   local casts = table.concat(SortedSetKeys(rec.casts, 12), ",")
-  local styles = (rec.styles.melee and "m" or "") ..
-    (rec.styles.ranged and "r" or "") .. (rec.styles.cast and "c" or "")
+  local styles = (rec.styles.ranged and "r" or "") ..
+    (rec.styles.cast and "c" or "")
   local drops, dp = {}, 0
   for _, item in ipairs(SortedKeysByCount(rec.drops, 8)) do
     dp = dp + 1
@@ -934,7 +904,7 @@ local function MergeRecord(fields)
     if c ~= "" then rec.casts[c] = true end
   end
   local styles = fields[12] or ""
-  if styles:find("m", 1, true) then rec.styles.melee = true end
+  -- no "m": melee flags are never merged in (0.2.3 — see EnsureDB)
   if styles:find("r", 1, true) then rec.styles.ranged = true end
   if styles:find("c", 1, true) then rec.styles.cast = true end
   -- Fields 13/14 were the damage range (removed in 0.2.0): the
@@ -1576,7 +1546,7 @@ ev:RegisterEvent("PARTY_KILL")
 ev:RegisterEvent("UNIT_DIED")
 ev:RegisterEvent("UNIT_SPELLCAST_START")
 ev:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
-ev:RegisterEvent("UNIT_COMBAT")
+
 
 ev:SetScript("OnUpdate", function(self, elapsed)
   ProcessSendQueue(elapsed)
@@ -1661,11 +1631,6 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
   elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED" then
     OnUnitSpellcast(arg1, arg2, arg3)
 
-  elseif event == "UNIT_COMBAT" then
-    -- Only the unit and the action string are read. The amount
-    -- argument (arg4) is a secret value on this client and is
-    -- never touched.
-    OnUnitCombat(arg1, arg2)
 
   elseif event == "LOOT_OPENED" then
     OnLootOpened()
