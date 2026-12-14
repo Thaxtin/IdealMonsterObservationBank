@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.3"
+local VERSION = "0.2.4"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -48,11 +48,12 @@ end
 local DB = IdealMonsterObservationBankDB
 
 local TT_DEFAULTS = {
-  casts = true,       -- what it casts
-  style = true,       -- melee / ranged / spellcaster / hybrid
+  casts = true,       -- casts spells (occurrence; names are secret here)
+  style = true,       -- combat style (caster is learnable; see 0.2.3)
   runs = true,        -- runs at low health
   help = true,        -- calls for help
-  healEnrage = true,  -- heals itself or enrages
+  healEnrage = true,  -- heals itself (display only since 0.2.3)
+  enrage = true,      -- enrages (split from healEnrage in 0.2.4)
   immune = true,      -- immune to stun/fear (only when seen)
   health = true,      -- health
   drops = true,       -- best drops
@@ -130,6 +131,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
   { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
@@ -696,10 +698,13 @@ local function AddBankLines(tooltip, unit)
   if tt.help and rec.flags.help then
     tooltip:AddLine("Calls for help", 1, 0.45, 0.35)
   end
-  if tt.healEnrage and (rec.flags.selfHeal or rec.flags.enrage) then
+  -- split in 0.2.4: enrage is learnable (the emote wire); self-heal
+  -- lost its last feeder with the spell names in 0.2.3, so each
+  -- fact carries its own tick and its own honest panel label.
+  if (tt.healEnrage and rec.flags.selfHeal) or (tt.enrage and rec.flags.enrage) then
     local parts = {}
-    if rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
-    if rec.flags.enrage then parts[#parts + 1] = "Enrages" end
+    if tt.healEnrage and rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
+    if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "Enrages" end
     tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
   end
   if tt.immune and (rec.flags.immStun or rec.flags.immFear) then
@@ -1020,11 +1025,12 @@ local function HouseButton(parent, text, w)
 end
 
 local TT_BOXES = {
-  { "casts", "What it casts" },
-  { "style", "Melee / ranged / caster / hybrid" },
+  { "casts", "Casts spells" },
+  { "style", "Combat style" },
   { "runs", "Runs at low health" },
   { "help", "Calls for help" },
-  { "healEnrage", "Heals itself or enrages" },
+  { "healEnrage", "Heals itself (when seen)" },
+  { "enrage", "Enrages" },
   { "immune", "Immune to stun or fear (when seen)" },
   { "health", "Health" },
   { "drops", "Best drops" },
