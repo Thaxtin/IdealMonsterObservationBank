@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.8"
+local VERSION = "0.2.9"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -142,6 +142,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
   { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },

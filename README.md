@@ -1,6 +1,6 @@
 # Ideal Monster Observation Bank
 
-**Status:** unpublished test build (current: see CHANGELOG) — private repo only, not listed on CurseForge or Wago. **Holding pen:** worldwide bank upload (parked by decision); judging the collection test in numbers (parked).
+**Status:** unpublished test build — current build 0.2.9 — private repo only, not listed on CurseForge or Wago. **Holding pen:** worldwide bank upload (parked by decision); judging the collection test in numbers (parked).
 
 Ideal Monster Observation Bank — quietly learns the truth about WoW Forever mobs: what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips.
 
@@ -13,3 +13,15 @@ Open the options with `/imob` or the spyglass button by your minimap. A Titan Pa
 ## Changelog
 
 See CHANGELOG.md. The same notes appear in the addon's What's New tab.
+
+## Reporting a problem
+
+```
+Reporting a problem? Copy this and fill it in — and post it in CurseForge Comments:
+Version:
+What happened:
+What you expected instead:
+Screenshot or error text, if you have it:
+Mob name:
+What your bank shows for it, if anything:
+```

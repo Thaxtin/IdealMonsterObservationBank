@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.9
+Family consistency alignment (five house rules, 2026-12-15): the bug-report core block now lives in the README (verbatim from SHARED-PATTERNS, with two IMOB fields after it); the README status line names the current build and updates every build from here on; IMOB's regression checks are gathered into a durable suite script (home recorded in the project notes). Displayed versions already read from the .toc via GetVersion with the in-code constant as fallback only, and commit subjects already follow the family pattern — both verified for this build, unchanged.
+
 ## 0.2.8
 Titan Panel plugin separated into its own file (Titan.lua, family rule 2026-12-15): same folder, same .toc, self-guarded, NOT load-on-demand — the addon stays one line in the AddOns list. The Titan file reads no game state; it pulls text/tooltip/clicks from core functions published on IdealMonsterObservationBankNS (getters for the bank and session counters, since DB is rebound at load). Core's RefreshTitan call sites now delegate to NS.RefreshTitan; the button is created by Titan.lua's own login frame (the IRS shape). Behaviour unchanged: bar short name, full name in the plugin list, mirrored tooltip/clicks, right-click hide-first carve-out intact.
 
