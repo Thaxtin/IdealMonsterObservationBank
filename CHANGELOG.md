@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.8
+Titan Panel plugin separated into its own file (Titan.lua, family rule 2026-12-15): same folder, same .toc, self-guarded, NOT load-on-demand — the addon stays one line in the AddOns list. The Titan file reads no game state; it pulls text/tooltip/clicks from core functions published on IdealMonsterObservationBankNS (getters for the bank and session counters, since DB is rebound at load). Core's RefreshTitan call sites now delegate to NS.RefreshTitan; the button is created by Titan.lua's own login frame (the IRS shape). Behaviour unchanged: bar short name, full name in the plugin list, mirrored tooltip/clicks, right-click hide-first carve-out intact.
+
 ## 0.2.7
 Test-build diagnostic logging adopted (family rule, 2026-12-14): a lean, capped (100) anomaly log in the SavedVariables — secret-value guard hits (counted, folded), caught tooltip/install errors, unknown-object sightings, malformed share records. Quiet by default, no UI, rides the existing logout upload (IMOB's file is already in the set on both PCs). Comes out entirely if IMOB ever ships.
 

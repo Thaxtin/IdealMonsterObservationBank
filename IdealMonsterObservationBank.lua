@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.7"
+local VERSION = "0.2.8"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -49,6 +49,12 @@ local DB = IdealMonsterObservationBankDB
 
 -- Cap for the test-build diagnostic log (see LogNote, below).
 local LOG_CAP = 100
+
+-- Shared namespace: the Titan Panel plugin lives in its own
+-- file (Titan.lua, family rule 2026-12-15) and pulls its
+-- text, tooltip and clicks from the core through this table.
+IdealMonsterObservationBankNS = IdealMonsterObservationBankNS or {}
+local NS = IdealMonsterObservationBankNS
 
 local TT_DEFAULTS = {
   casts = true,       -- casts spells (occurrence; names are secret here)
@@ -136,6 +142,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
@@ -1065,7 +1072,12 @@ local function HouseBackdrop(frame, bgR, bgG, bgB, edge)
 end
 
 local panel = nil
-local RefreshTitan = function() end
+-- The real refresh lives in Titan.lua (NS.RefreshTitan); this
+-- delegate keeps the core's call sites unchanged and silent
+-- when the Titan file has not provided one.
+local function RefreshTitan()
+  if NS.RefreshTitan then pcall(NS.RefreshTitan) end
+end
 local RefreshStatement = function() end
 local ApplyMinimapVisibility = function() end
 
@@ -1481,106 +1493,19 @@ local function CreateMinimapButton()
 end
 
 -- ------------------------------------------------------------------
--- Titan Panel plugin (optional, IDLE 1.3.0 / IRS 1.6.39 pattern):
--- registered only when Titan is present, every Titan-facing call
--- pcall-guarded. The bar shows the IMOB bank at a glance; its
--- tooltip carries the same stats as the minimap hover, session
--- lines included; click opens the options.
--- ------------------------------------------------------------------
-local TITAN_ID = "IdealMonsterObservationBank"
-local titanButton = nil
-
-local function TitanButtonText()
-  local mobs = StatsLines()
-  return "IMOB: ", string.format("%d mobs banked", mobs)
-end
-
-local function TitanTooltipText()
-  local mobs, zones = StatsLines()
-  local lines = {
-    string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones),
-    string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived),
-    string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received),
-    " ",
-    "Click: open the Ideal Monster Observation Bank panel",
-  }
-  return table.concat(lines, "\n")
-end
-
-RefreshTitan = function()
-  if titanButton and type(TitanPanelButton_UpdateButton) == "function" then
-    pcall(TitanPanelButton_UpdateButton, TITAN_ID)
-  end
-end
-
-local function CreateTitanButton()
-  if titanButton then return end
-  if type(TitanPanelButton_UpdateButton) ~= "function" then return end
-  local ok = pcall(function()
-    local f = CreateFrame("Frame", nil, UIParent)
-    local btn = CreateFrame("Button", "TitanPanel" .. TITAN_ID .. "Button", f, "TitanPanelComboTemplate")
-    btn:SetFrameStrata("FULLSCREEN")
-    btn.registry = {
-      id = TITAN_ID,
-      category = "Information",
-      version = GetVersion(),
-      menuText = "Ideal Monster Observation Bank",
-      tooltipTitle = "IMOB v" .. GetVersion(),
-      tooltipTextFunction = TitanTooltipText,
-      buttonTextFunction = TitanButtonText,
-      icon = SPYGLASS,
-      iconWidth = 16,
-      notes = "Banked mob facts for WoW Forever. Click opens the panel.",
-      controlVariables = {
-        ShowIcon = true, ShowLabelText = true,
-        ShowColoredText = false, DisplayOnRightSide = true,
-      },
-      savedVariables = {
-        ShowIcon = 1, ShowLabelText = 1, DisplayOnRightSide = false,
-      },
-    }
-    btn:SetScript("OnShow", function(self)
-      if type(TitanPanelButton_OnShow) == "function" then
-        pcall(TitanPanelButton_OnShow, self)
-      end
-      RefreshTitan()
-    end)
-    btn:SetScript("OnClick", function(self, button)
-      if button == "RightButton" then
-        -- 0.1.3: right-click carved out (HQ-confirmed adaptation of
-        -- IGOLD's shipped dispatch). The old passthrough produced no
-        -- menu: TitanPanelButton_OnClick resolves to a per-plugin
-        -- Prepare-menu function, and IMOB defines none. Hide the hover
-        -- tooltips first so the menu opens in front, then let Titan's
-        -- own menu builder render the standard plugin menu from this
-        -- button's registry (title + control vars); legacy toggle as
-        -- fallback; silence anywhere the pieces don't exist.
-        local titanTooltip = TitanPanelTooltip
-        if titanTooltip and type(titanTooltip.Hide) == "function" then
-          titanTooltip:Hide()
-        end
-        local gameTooltip = GameTooltip
-        if gameTooltip and type(gameTooltip.Hide) == "function" then
-          gameTooltip:Hide()
-        end
-        local titanMenu = Titan_Menu
-        if type(titanMenu) == "table" and type(titanMenu.AddContextMenu) == "function" then
-          titanMenu.AddContextMenu(self, function() end)
-          return
-        end
-        local toggle = TitanPanelRightClickMenu_Toggle
-        if type(toggle) == "function" then toggle(self) end
-        return
-      end
-      if button == "LeftButton" then TogglePanel() end
-      if type(TitanPanelButton_OnClick) == "function" then
-        pcall(TitanPanelButton_OnClick, self, button)
-      end
-    end)
-    titanButton = btn
-  end)
-  if not ok then titanButton = nil end
-end
+-- Titan Panel plugin: lives in Titan.lua (family rule,
+-- 2026-12-15 — the Titan surface sits in its own file, same
+-- folder, same .toc, NOT load-on-demand). The core publishes
+-- what the plugin pulls: bank stats, the version, the panel
+-- toggle, the spyglass icon, and live reads of the session
+-- counters and the bank itself (getters, because DB is
+-- rebound at load and the counters move).
+NS.StatsLines = StatsLines
+NS.GetVersion = GetVersion
+NS.TogglePanel = TogglePanel
+NS.SPYGLASS = SPYGLASS
+NS.SessionStats = function() return sessionBanked, sessionReceived end
+NS.GetDB = function() return DB end
 
 -- ------------------------------------------------------------------
 -- Events.
@@ -1656,7 +1581,6 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
       pcall(RegisterAddonMessagePrefix, PREFIX)
     end
     CreateMinimapButton()
-    CreateTitanButton()
     lastGroupSize = (GetNumGroupMembers and GetNumGroupMembers()) or 0
     if DB.settings.share and IsInGuild and IsInGuild() then
       guildSyncAt = (GetTime and GetTime() or 0) + 10
