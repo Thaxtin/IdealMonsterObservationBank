@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.7
+Test-build diagnostic logging adopted (family rule, 2026-12-14): a lean, capped (100) anomaly log in the SavedVariables — secret-value guard hits (counted, folded), caught tooltip/install errors, unknown-object sightings, malformed share records. Quiet by default, no UI, rides the existing logout upload (IMOB's file is already in the set on both PCs). Comes out entirely if IMOB ever ships.
+
 ## 0.2.6
 First-run wording settled with Jason (observes, not just fights; "whether they cast"; no repeated sentences; second button reads "Keep my IMOB bank private"). Tooltip warnings dressed loudly with asterisk markers (* RUNS at low health *, * CALLS FOR HELP *, * ENRAGES *), and a "Coin (average)" line joins the drops — the one borrow from the MobInfo2 display study. Hardening from the same study: the legacy SetScript tooltip chain is removed (it never fired on this client, and script replacement was IMOB's riskiest coexistence surface), and the TooltipDataProcessor path now answers GameTooltip only. README brought up to the family standard (status line and holding pen at the top; body text no longer promises facts this client keeps secret).
 

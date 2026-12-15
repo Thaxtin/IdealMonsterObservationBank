@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.6"
+local VERSION = "0.2.7"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -46,6 +46,9 @@ if type(IdealMonsterObservationBankDB) ~= "table" then
   IdealMonsterObservationBankDB = {}
 end
 local DB = IdealMonsterObservationBankDB
+
+-- Cap for the test-build diagnostic log (see LogNote, below).
+local LOG_CAP = 100
 
 local TT_DEFAULTS = {
   casts = true,       -- casts spells (occurrence; names are secret here)
@@ -92,6 +95,8 @@ local function EnsureDB()
   if type(DB.stats.deposited) ~= "number" then DB.stats.deposited = 0 end
   if type(DB.stats.received) ~= "number" then DB.stats.received = 0 end
   if type(DB.dirty) ~= "table" then DB.dirty = {} end
+  if type(DB.log) ~= "table" then DB.log = {} end
+  while #DB.log > LOG_CAP do table.remove(DB.log, 1) end
 end
 
 -- Session counters (not saved): what this login has done.
@@ -131,6 +136,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
@@ -278,6 +284,30 @@ local function ZoneName()
   return z
 end
 
+-- Test-build diagnostic log (family rule, 2026-12-14): IMOB is an
+-- unpublished project, so its builds keep quiet notes BY DEFAULT —
+-- anomalies only (guard hits, errors, surprising readings), never a
+-- running commentary. Capped at 100 entries, oldest fall off;
+-- repeats fold into a counter on the same line. The notes live in
+-- DB.log, so they ride the SavedVariables logout upload like the
+-- bank itself. When IMOB ever ships, this logging comes OUT of the
+-- release build entirely — it is a test-build instrument.
+local function LogNote(kind, detail)
+  if type(DB) ~= "table" then return end
+  if type(DB.log) ~= "table" then DB.log = {} end
+  local base = kind .. (detail and (" :: " .. detail) or "")
+  for i = #DB.log, 1, -1 do
+    local e = DB.log[i]
+    if type(e) == "string" then
+      if e == base then DB.log[i] = base .. " (x2)" return end
+      local b, n = e:match("^(.-) %(x(%d+)%)$")
+      if b == base then DB.log[i] = base .. " (x" .. (tonumber(n) + 1) .. ")" return end
+    end
+  end
+  DB.log[#DB.log + 1] = base
+  while #DB.log > LOG_CAP do table.remove(DB.log, 1) end
+end
+
 -- 0.1.2: this client can hand addons a "secret" number for a unit's
 -- health (and, in the same family, its level or reaction): reading it
 -- is fine, but comparing it throws and kills the sighting mid-bank
@@ -286,7 +316,7 @@ end
 -- protected number is skipped, never tripped over.
 local function PlainNumber(v)
   if type(v) ~= "number" then return nil end
-  if issecretvalue and issecretvalue(v) then return nil end
+  if issecretvalue and issecretvalue(v) then LogNote("secret-number") return nil end
   return v
 end
 
@@ -302,7 +332,7 @@ local function PlainString(v)
   -- secret string at all, even against "", throws while tainted
   -- (0.2.1 had the empty check first and threw on exactly that —
   -- Jason's live BugGrabber, 2026-12-13).
-  if issecretvalue and issecretvalue(v) then return nil end
+  if issecretvalue and issecretvalue(v) then LogNote("secret-string") return nil end
   if v == "" then return nil end
   return v
 end
@@ -313,7 +343,8 @@ local function RecordSighting(unit)
   if UnitIsPlayer and UnitIsPlayer(unit) then return nil end
   if UnitIsUnit and UnitIsUnit(unit, "player") then return nil end
   local name = PlainString(UnitName and UnitName(unit) or nil)
-  if not name or name == UNKNOWNOBJECT then return nil end
+  if not name then return nil end
+  if name == UNKNOWNOBJECT then LogNote("unknown-object") return nil end
   local ctype = PlainString(UnitCreatureType and UnitCreatureType(unit) or nil)
   if ctype == "Critter" then return nil end -- critters are not banked
   -- Friendly NPCs (quest givers, townsfolk) are not banked from a
@@ -827,7 +858,7 @@ local function InstallTooltipHook()
     -- serves other tooltips too; IMOB's lines belong in GameTooltip
     -- and nowhere else.
     if self ~= GameTooltip then return end
-    pcall(function()
+    local ok, err = pcall(function()
       local _, unit = self:GetUnit()
       if unit then
         local rec = RecordSighting(unit)
@@ -835,8 +866,9 @@ local function InstallTooltipHook()
         if rec then ScanBeastLore(unit, rec) end
       end
     end)
+    if not ok then LogNote("error-tooltip", tostring(err):sub(1, 80)) end
   end
-  pcall(function()
+  local ok, err = pcall(function()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
       and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit,
@@ -844,6 +876,7 @@ local function InstallTooltipHook()
       if GameTooltip then GameTooltip._imobHooked = true end
     end
   end)
+  if not ok then LogNote("error-install", tostring(err):sub(1, 80)) end
 end
 
 -- ------------------------------------------------------------------
@@ -916,7 +949,7 @@ local FLAGMAP = {
 
 local function MergeRecord(fields)
   local name = fields[1]
-  if type(name) ~= "string" or name == "" then return false end
+  if type(name) ~= "string" or name == "" then LogNote("share-reject", "fields=" .. #fields) return false end
   local rec = GetRecord(name, true)
   if not rec then return false end
   local before = (rec.sight or 0) + (rec.kills or 0)
