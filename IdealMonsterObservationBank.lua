@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.5"
+local VERSION = "0.2.6"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -131,6 +131,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
@@ -658,7 +659,6 @@ local function AddBankLines(tooltip, unit)
       end
     end
   end
-  tooltip._imobUnit = name
   local tt = DB.settings.tt
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
@@ -693,11 +693,14 @@ local function AddBankLines(tooltip, unit)
       tooltip:AddLine("Casts spells", 0.85, 0.9, 1)
     end
   end
+  -- Warning lines are dressed loudly (0.2.6, Jason's direction after
+  -- the MobInfo2 display study): asterisk markers, MI2's *RUNS* idea
+  -- on our own lines — a warning skimmed past is a warning wasted.
   if tt.runs and rec.flags.runs then
-    tooltip:AddLine("Runs at low health", 1, 0.45, 0.35)
+    tooltip:AddLine("* RUNS at low health *", 1, 0.45, 0.35)
   end
   if tt.help and rec.flags.help then
-    tooltip:AddLine("Calls for help", 1, 0.45, 0.35)
+    tooltip:AddLine("* CALLS FOR HELP *", 1, 0.45, 0.35)
   end
   -- split in 0.2.4: enrage is learnable (the emote wire); self-heal
   -- lost its last feeder with the spell names in 0.2.3, so each
@@ -705,7 +708,7 @@ local function AddBankLines(tooltip, unit)
   if (tt.healEnrage and rec.flags.selfHeal) or (tt.enrage and rec.flags.enrage) then
     local parts = {}
     if tt.healEnrage and rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
-    if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "Enrages" end
+    if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "* ENRAGES *" end
     tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
   end
   if tt.immune and (rec.flags.immStun or rec.flags.immFear) then
@@ -722,6 +725,37 @@ local function AddBankLines(tooltip, unit)
         parts[#parts + 1] = item .. " x" .. (rec.drops[item] or 1)
       end
       tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
+    end
+    -- Average coin (0.2.6, the one borrow from the MobInfo2 display
+    -- study): money drops bank as coin strings ("1 Silver 60 Copper")
+    -- keyed by count, so the average is computable from the bank
+    -- itself. A key counts as money only if it is nothing but digits,
+    -- spaces and the three coin words — an item like "Silver Bar"
+    -- never parses. The whitespace-variant duplicate keys the bank
+    -- carries parse to the same copper and fold together here.
+    local coinTotal, coinLoots = 0, 0
+    for key, count in pairs(rec.drops) do
+      if type(key) == "string" then
+        local g = tonumber(key:match("(%d+)%s*Gold")) or 0
+        local s = tonumber(key:match("(%d+)%s*Silver")) or 0
+        local c = tonumber(key:match("(%d+)%s*Copper")) or 0
+        local rest = key:gsub("%d+%s*Gold", ""):gsub("%d+%s*Silver", ""):gsub("%d+%s*Copper", "")
+        if (g + s + c) > 0 and rest:match("^[%s\n]*$") then
+          coinTotal = coinTotal + ((g * 10000) + (s * 100) + c) * (count or 1)
+          coinLoots = coinLoots + (count or 1)
+        end
+      end
+    end
+    if coinLoots > 0 then
+      local avg = math.floor(coinTotal / coinLoots + 0.5)
+      local g = math.floor(avg / 10000)
+      local s = math.floor((avg % 10000) / 100)
+      local c = avg % 100
+      local bits = {}
+      if g > 0 then bits[#bits + 1] = g .. "g" end
+      if s > 0 then bits[#bits + 1] = s .. "s" end
+      if c > 0 or #bits == 0 then bits[#bits + 1] = c .. "c" end
+      tooltip:AddDoubleLine("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
   if tt.skin and rec.flags.skinnable then
@@ -757,34 +791,42 @@ local function AddBankLines(tooltip, unit)
   tooltip:Show()
 end
 
--- Tooltip hook (0.1.1). v0.1.0 called GameTooltip:HookScript in the
--- middle of the file, unguarded; on this client the method exists
--- but THROWS (the IRS 1.6.2 lesson: plain frames expose HookScript
--- and throw on it), the main chunk aborted at the hook, and
--- everything below it — the event frame's handlers and the slash
--- command — never ran (Jason's BugGrabber, 2026-12-06). The
--- replacement is MobInfo2's legacy route: SetScript CHAINING. Save
--- the current OnTooltipSetUnit / OnHide handlers, SetScript ours in
--- their place, and call the saved ones first. The install is
--- pcall'd, the callback body is pcall'd, and the call site is the
--- LAST statement of this file — after the slash command and the
--- event wiring — so a tooltip failure can never take the rest of
--- the addon down again.
+-- Tooltip hook (0.1.1, reshaped 0.2.6). v0.1.0 called
+-- GameTooltip:HookScript in the middle of the file, unguarded; on
+-- this client the method exists but THROWS (the IRS 1.6.2 lesson:
+-- plain frames expose HookScript and throw on it), the main chunk
+-- aborted at the hook, and everything below it — the event frame's
+-- handlers and the slash command — never ran (Jason's BugGrabber,
+-- 2026-12-06). 0.1.1 answered with SetScript chaining; 0.1.5 added
+-- the TooltipDataProcessor door, which proved to be the only one
+-- that fires here; 0.2.6 removed the chain (see InstallTooltipHook).
+-- The install is pcall'd, the callback body is pcall'd, and the
+-- call site is the LAST statement of this file — after the slash
+-- command and the event wiring — so a tooltip failure can never
+-- take the rest of the addon down again.
 local function InstallTooltipHook()
-  if not GameTooltip or type(GameTooltip.SetScript) ~= "function" then return end
-  if GameTooltip._imobHooked then return end
-  -- One body, two doors (0.1.5). The legacy door is the SetScript
-  -- chain below. The modern door is TooltipDataProcessor's unit
-  -- post-call — the route the family's audit found shipped Forever
-  -- addons using for unit-tooltip lines on this engine (a creator
-  -- line added to unit tooltips, with secret-value guards), while
-  -- the legacy OnTooltipSetUnit script evidently never fires here:
-  -- Jason's bank filled and saved on 0.1.4 while the standard
-  -- tooltip stayed bare, TipTac on or off (2026-12-13). Both doors
-  -- run the same body; AddBankLines' already-on check (it scans the
-  -- tooltip for its own header) keeps a tooltip that somehow comes
-  -- through both doors from doubling its lines.
+  if GameTooltip and GameTooltip._imobHooked then return end
+  -- One door since 0.2.6: TooltipDataProcessor's unit post-call —
+  -- the route the family's audit found shipped Forever addons using
+  -- for unit-tooltip lines on this engine, and the only door that
+  -- has ever fired here. The 0.1.1-era legacy door (a SetScript
+  -- REPLACEMENT chain on OnTooltipSetUnit/OnHide) was removed in
+  -- 0.2.6 on the MobInfo2 fail-safe study: script replacement is
+  -- IMOB's riskiest coexistence surface (any addon that also
+  -- replaces rather than hooks can break the chain in either
+  -- direction), the chain never fired on this engine (the bank
+  -- filled on 0.1.4 while the standard tooltip stayed bare through
+  -- it, TipTac on or off), and the HookScript alternative is not
+  -- available — HookScript THROWS on GameTooltip on this client
+  -- (the 0.1.0 BugGrabber). What remains is append-only lines on the
+  -- processor's sanctioned moment, which is gentler than MI2's own
+  -- GameTooltip mode (it rewrites line 2; IMOB never touches an
+  -- existing line).
   local function OnUnitTooltip(self)
+    -- MobInfo2's GameTooltip-only discipline (0.2.6): the processor
+    -- serves other tooltips too; IMOB's lines belong in GameTooltip
+    -- and nowhere else.
+    if self ~= GameTooltip then return end
     pcall(function()
       local _, unit = self:GetUnit()
       if unit then
@@ -794,27 +836,12 @@ local function InstallTooltipHook()
       end
     end)
   end
-  local ok = pcall(function()
-    local oldSetUnit = GameTooltip:GetScript("OnTooltipSetUnit")
-    GameTooltip:SetScript("OnTooltipSetUnit", function(self)
-      if oldSetUnit then pcall(oldSetUnit, self) end
-      OnUnitTooltip(self)
-    end)
-    local oldHide = GameTooltip:GetScript("OnHide")
-    GameTooltip:SetScript("OnHide", function(self)
-      if oldHide then pcall(oldHide, self) end
-      self._imobUnit = nil
-      self._imobDone = nil
-    end)
-  end)
-  if ok then GameTooltip._imobHooked = true end
-  -- The modern door, separately guarded so its absence or failure
-  -- can never touch the legacy chain above.
   pcall(function()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
       and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
       TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit,
         function(self) OnUnitTooltip(self) end)
+      if GameTooltip then GameTooltip._imobHooked = true end
     end
   end)
 end
@@ -1298,21 +1325,18 @@ local function ShowIntro()
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
+  -- Wording settled with Jason in voice, 2026-12-14: observes (not
+  -- just fights — mouseover collects too), "whether they cast" (not
+  -- what — names are secret here), no sentence said twice, and the
+  -- gold/items line cut as a repeat of the broader line above it.
   body:SetText(
-    "IMOB quietly watches the mobs you fight and writes down the truth about them — what they cast, what they drop, whether they run, and where they live. Everything is learned from real fights in WoW Forever, never copied from old data.\n\n" ..
-    "What it learns goes into your IMOB bank, and your mob tooltips start answering questions before the fight begins.\n\n" ..
+    "IMOB watches the mobs you observe, whether you fight them or mouse over them, and remembers whether they cast, what they drop, if they run, and where they live.\n\n" ..
+    "That goes into your IMOB bank, and your mob tooltips can use it before the next fight.\n\n" ..
     "Turn on sharing and your IMOB bank grows much faster. You swap deposits with other players in your group and guild, so you can know a mob before you have ever met it.\n\n" ..
     "IMOB collects mob facts only. It never collects anything about you or your character.")
 
-  local safe = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  safe:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -10)
-  safe:SetWidth(420)
-  safe:SetJustifyH("LEFT")
-  safe:SetTextColor(0.92, 0.90, 0.84)
-  safe:SetText("It never touches your gold, your items, or your bank in town. |cffffd200:)|r")
-
   local tail = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  tail:SetPoint("TOPLEFT", safe, "BOTTOMLEFT", 0, -10)
+  tail:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -10)
   tail:SetWidth(420)
   tail:SetJustifyH("LEFT")
   tail:SetTextColor(0.92, 0.90, 0.84)
@@ -1326,13 +1350,13 @@ local function ShowIntro()
     intro:Hide()
     Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
   end)
-  local privBtn = HouseButton(intro, "Keep my bank private", 180)
+  local privBtn = HouseButton(intro, "Keep my IMOB bank private", 195)
   privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
   privBtn:SetScript("OnClick", function()
     DB.settings.share = false
     DB.settings.seenIntro = true
     intro:Hide()
-    Print("sharing is OFF — your IMOB bank still fills from your own fights. You can change this any time with /imob.")
+    Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")
   end)
 
   local teaser = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")

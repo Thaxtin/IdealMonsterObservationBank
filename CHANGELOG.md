@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.6
+First-run wording settled with Jason (observes, not just fights; "whether they cast"; no repeated sentences; second button reads "Keep my IMOB bank private"). Tooltip warnings dressed loudly with asterisk markers (* RUNS at low health *, * CALLS FOR HELP *, * ENRAGES *), and a "Coin (average)" line joins the drops — the one borrow from the MobInfo2 display study. Hardening from the same study: the legacy SetScript tooltip chain is removed (it never fired on this client, and script replacement was IMOB's riskiest coexistence surface), and the TooltipDataProcessor path now answers GameTooltip only. README brought up to the family standard (status line and holding pen at the top; body text no longer promises facts this client keeps secret).
+
 ## 0.2.5
 Button mirror (family rule, 2026-12-14): the Titan and minimap tooltips both open with the short name and the version ("IMOB v0.2.5", read from the .toc) — previously both opened with the full name. The Titan bar text already carried the short name under the standing exception.
 
