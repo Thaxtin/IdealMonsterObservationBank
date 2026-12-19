@@ -108,17 +108,27 @@ local function TitanPrepareMenu()
       NS.TogglePanel()
     end)
   end
-  if type(TitanPanelRightClickMenu_AddSeparator) == "function" then
-    TitanPanelRightClickMenu_AddSeparator()
-  end
-  if type(TitanPanelRightClickMenu_AddToggleRightSide) == "function" then
+  if type(TitanPanelRightClickMenu_AddControlVars) == "function" then
+    -- Titan's standard block (0.2.30, Thaxtin's direction: the
+    -- right-click should mimic Titan's normal right-click, with
+    -- the addon's own entries riding on top). AddControlVars
+    -- builds it from this registry's controlVariables exactly as
+    -- Titan's own plugins present it: separator, Show Icon,
+    -- Show Label Text, Show Plugin Text, Display on Right Side,
+    -- spacer, Hide. Read at Titan's source (TitanMenu.lua:367).
+    TitanPanelRightClickMenu_AddControlVars(TITAN_ID)
+  elseif type(TitanPanelRightClickMenu_AddToggleRightSide) == "function" then
+    -- Older-Titan fallback: the short 0.2.20 menu.
+    if type(TitanPanelRightClickMenu_AddSeparator) == "function" then
+      TitanPanelRightClickMenu_AddSeparator()
+    end
     TitanPanelRightClickMenu_AddToggleRightSide(TITAN_ID)
-  end
-  if type(TitanPanelRightClickMenu_AddCommand) == "function" then
-    -- Hide rides AddCommand's string route: Titan resolves the
-    -- named global and calls it with the value — the plugin id.
-    TitanPanelRightClickMenu_AddCommand(HIDE or "Hide", TITAN_ID,
-      "TitanPanelRightClickMenu_Hide")
+    if type(TitanPanelRightClickMenu_AddCommand) == "function" then
+      -- Hide rides AddCommand's string route: Titan resolves the
+      -- named global and calls it with the value — the plugin id.
+      TitanPanelRightClickMenu_AddCommand(HIDE or "Hide", TITAN_ID,
+        "TitanPanelRightClickMenu_Hide")
+    end
   end
 end
 
@@ -144,10 +154,11 @@ local function CreateTitanButton()
       notes = "Banked mob facts for WoW Forever. Click opens the panel.",
       controlVariables = {
         ShowIcon = true, ShowLabelText = true,
-        ShowColoredText = false, DisplayOnRightSide = true,
+        ShowColoredText = true, DisplayOnRightSide = true,
       },
       savedVariables = {
-        ShowIcon = 1, ShowLabelText = 1, DisplayOnRightSide = false,
+        ShowIcon = 1, ShowLabelText = 1, ShowColoredText = 1,
+        DisplayOnRightSide = false,
       },
     }
     btn:SetScript("OnShow", function(self)
