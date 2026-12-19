@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.37
+THE PUBLISH BUILD — IMOB's first release (Thaxtin's final SOP push, 2026-12-19). Everything on the filed publish list lands: the test-build diagnostic log is stripped entirely (LogNote, its store and every call site — shipping builds never log); the minimap button gains its right-click menu (Open the bank panel / Hide minimap button, return path via /imob and the panel tick) and its tooltip states both clicks, with drag on its own line; the Titan tooltip conforms to the family standard pair ("Left click: open the Ideal Monster Observation Bank panel" / "Right click: Options"); the About family section carries the full published set (IRS, IDLE, IGOLD, IOPEN, canonical lines, master order); the in-game What's New resets to the single "Published December 19, 2026" anchor per SOP §11. Defaults as ruled (counts on, diet off). Still publish-day-only, by nature: the CurseForge/Wago project IDs and packager wiring, and the repo going public — Thaxtin's taps.
+
 ## 0.2.36
 One word trimmed (Thaxtin's call, 2026-12-19): the Titan tooltip's line now reads "Right-click: button options" — the hover is already on the Titan button, so naming Titan in it was redundant. The test log stays (test vehicle).
 

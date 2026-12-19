@@ -38,8 +38,8 @@ local function TitanTooltipText()
     string.format("This session: you banked %d · received %d from sharing", banked, received),
     string.format("All time: %d deposits made · %d received", stats.deposited, stats.received),
     " ",
-    "Click: open the Ideal Monster Observation Bank panel",
-    "Right-click: button options",
+    "Left click: open the Ideal Monster Observation Bank panel",
+    "Right click: Options",
   }
   return table.concat(lines, "\n")
 end

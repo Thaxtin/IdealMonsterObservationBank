@@ -46,8 +46,6 @@ if type(IdealMonsterObservationBankDB) ~= "table" then
 end
 local DB = IdealMonsterObservationBankDB
 
--- Cap for the test-build diagnostic log (see LogNote, below).
-local LOG_CAP = 100
 
 -- Shared namespace: the Titan Panel plugin lives in its own
 -- file (Titan.lua, family rule 2026-12-15) and pulls its
@@ -103,8 +101,6 @@ local function EnsureDB()
   if type(DB.stats.deposited) ~= "number" then DB.stats.deposited = 0 end
   if type(DB.stats.received) ~= "number" then DB.stats.received = 0 end
   if type(DB.dirty) ~= "table" then DB.dirty = {} end
-  if type(DB.log) ~= "table" then DB.log = {} end
-  while #DB.log > LOG_CAP do table.remove(DB.log, 1) end
 end
 
 -- Session counters (not saved): what this login has done.
@@ -150,19 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
-  { "0.2.36", "The Titan tooltip's right-click line drops a word it never needed: 'Right-click: button options'. You're already hovering the button — it knows." },
-  { "0.2.35", "The Titan button's tooltip now tells you about the right-click menu ('Right-click: Titan button options') — the menu has been there a few builds; the signpost hadn't." },
-  { "0.2.34", "The counts line now ships on: a fresh install shows 'Seen · Killed · yours · Looted' at the foot of the tooltip with no setup at all. (If you had it off by choice, your setting is untouched — this changes the starting point for new players only.)" },
-  { "0.2.33", "The Fights line is gone — everything fights, so it said nothing. In its place, a Kind line says what the mob actually is: 'Beast · Carrion Bird', 'Humanoid · Elite'. Whether it casts spells keeps its own line, the one that changes how you play. The family that arrived yesterday rides the Kind line now instead of standing alone." },
-  { "0.2.32", "Beasts now show their family on the tooltip — Carrion Bird, Wolf, Raptor — a fact the bank has collected all along without ever showing it. And tameable is banked both ways now: when a hunter's Beast Lore has actually checked, the tooltip can say 'Not tameable' as plainly as 'Tameable', instead of leaving silence to guess at." },
-  { "0.2.31", "The Fights line no longer tacks the game's class label onto the end ('Spellcaster · WARRIOR'). A beast is a beast, not a class — the label read as a second fighting style and meant nothing. The bank still notes the class; the tooltip just doesn't show it." },
-  { "0.2.30", "The Titan button's right-click menu is now Titan's normal menu: our 'Open the bank panel' entry on top, then Titan's own standard choices — Show Icon, Show Label Text, Show Plugin Text, Display on Right Side, and Hide — exactly as Titan's own plugins offer them." },
-  { "0.2.29", "The drops no longer stretch your tooltip sideways: they run downward now — a 'Drops seen:' line, then one line per drop with its count (and its percentage, once a mob has the loots to earn one). The loot-quality breakdown runs downward the same way." },
-  { "0.2.28", "The tooltip's counts line can now tell your own kills from the bank's: beside the shared Killed total you'll see 'yours N' — counted only on your own client, never shared, never merged with anyone else's. It starts counting from this version; kills banked before it stay part of the shared total." },
-  { "0.2.27", "The subtitle under the title is pinned to the banner itself now, instead of hanging off the title — it sits right under the title lettering, in the middle of the banner, and cannot drift down to the banner's edge again." },
-  { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
-  { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
-  { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
+  { "0.2.37", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -310,30 +294,6 @@ local function ZoneName()
   return z
 end
 
--- Test-build diagnostic log (family rule, 2026-12-14): IMOB is an
--- unpublished project, so its builds keep quiet notes BY DEFAULT —
--- anomalies only (guard hits, errors, surprising readings), never a
--- running commentary. Capped at 100 entries, oldest fall off;
--- repeats fold into a counter on the same line. The notes live in
--- DB.log, so they ride the SavedVariables logout upload like the
--- bank itself. When IMOB ever ships, this logging comes OUT of the
--- release build entirely — it is a test-build instrument.
-local function LogNote(kind, detail)
-  if type(DB) ~= "table" then return end
-  if type(DB.log) ~= "table" then DB.log = {} end
-  local base = kind .. (detail and (" :: " .. detail) or "")
-  for i = #DB.log, 1, -1 do
-    local e = DB.log[i]
-    if type(e) == "string" then
-      if e == base then DB.log[i] = base .. " (x2)" return end
-      local b, n = e:match("^(.-) %(x(%d+)%)$")
-      if b == base then DB.log[i] = base .. " (x" .. (tonumber(n) + 1) .. ")" return end
-    end
-  end
-  DB.log[#DB.log + 1] = base
-  while #DB.log > LOG_CAP do table.remove(DB.log, 1) end
-end
-
 -- 0.1.2: this client can hand addons a "secret" number for a unit's
 -- health (and, in the same family, its level or reaction): reading it
 -- is fine, but comparing it throws and kills the sighting mid-bank
@@ -342,7 +302,7 @@ end
 -- protected number is skipped, never tripped over.
 local function PlainNumber(v)
   if type(v) ~= "number" then return nil end
-  if issecretvalue and issecretvalue(v) then LogNote("secret-number") return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
   return v
 end
 
@@ -358,7 +318,7 @@ function PlainString(v)
   -- secret string at all, even against "", throws while tainted
   -- (0.2.1 had the empty check first and threw on exactly that —
   -- Jason's live BugGrabber, 2026-12-13).
-  if issecretvalue and issecretvalue(v) then LogNote("secret-string") return nil end
+  if issecretvalue and issecretvalue(v) then return nil end
   -- The empty check itself compares, and a comparison can throw on
   -- a protected string the check above did not flag (Carol's bank
   -- log, 2026-12-19: error-tooltip x410 raised at this line, each
@@ -366,7 +326,7 @@ function PlainString(v)
   -- tooltip its IMOB lines). The comparison runs protected now:
   -- a throw means the value is protected — skip it, same contract.
   local okEmpty, isEmpty = pcall(function() return v == "" end)
-  if not okEmpty then LogNote("secret-string") return nil end
+  if not okEmpty then return nil end
   if isEmpty then return nil end
   return v
 end
@@ -378,7 +338,7 @@ local function RecordSighting(unit)
   if UnitIsUnit and UnitIsUnit(unit, "player") then return nil end
   local name = PlainString(UnitName and UnitName(unit) or nil)
   if not name then return nil end
-  if name == UNKNOWNOBJECT then LogNote("unknown-object") return nil end
+  if name == UNKNOWNOBJECT then return nil end
   local ctype = PlainString(UnitCreatureType and UnitCreatureType(unit) or nil)
   if ctype == "Critter" then return nil end -- critters are not banked
   -- Friendly NPCs (quest givers, townsfolk) are not banked from a
@@ -1349,8 +1309,7 @@ local function InstallTooltipHook()
         if rec then ScanBeastLore(unit, rec) end
       end
     end)
-    if not ok then LogNote("error-tooltip", tostring(err):sub(1, 80)) end
-  end
+      end
   local ok, err = pcall(function()
     if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
       and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
@@ -1359,8 +1318,7 @@ local function InstallTooltipHook()
       if GameTooltip then GameTooltip._imobHooked = true end
     end
   end)
-  if not ok then LogNote("error-install", tostring(err):sub(1, 80)) end
-end
+  end
 
 -- ------------------------------------------------------------------
 -- Sharing (settled): opt-in only. Addons swap deposits in game —
@@ -1471,7 +1429,7 @@ local FLAGMAP = {
 
 local function MergeRecord(fields)
   local name = fields[1]
-  if type(name) ~= "string" or name == "" then LogNote("share-reject", "fields=" .. #fields) return false end
+  if type(name) ~= "string" or name == "" then return false end
   local rec = GetRecord(name, true)
   if not rec then return false end
   local before = (rec.sight or 0) + (rec.kills or 0)
@@ -1631,7 +1589,6 @@ local function OnAddonMessage(prefix, msg, channel, sender)
   if fields[1] ~= "R" then return end
   table.remove(fields, 1)
   if MergeRecord(fields) then
-    LogNote("share-received-from", tostring(sender))
     DB.stats.received = DB.stats.received + 1
     sessionReceived = sessionReceived + 1
     if DB.settings.shareChatLine then
@@ -2055,7 +2012,9 @@ local function CreatePanel()
     "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
     "|cffffd200Other Ideal addons:|r\n" ..
     "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
-    "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
+    "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n" ..
+    "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.\n" ..
+    "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.\n\n" ..
     "|cffffd200Notes:|r\n" ..
     "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
     "What changed in each build: see the What's New tab.")
@@ -2182,13 +2141,10 @@ end
 -- just another first-run box.
 -- ------------------------------------------------------------------
 local intro = nil
-local introCheckAt = nil
 local introShowAt = nil
 local function ShowIntro()
-  LogNote("intro-enter", intro and "reshow" or "create")
   if intro then
     intro:Show()
-    introCheckAt = (GetTime and GetTime() or 0) + 3
     return
   end
   intro = CreateFrame("Frame", "IdealMonsterObservationBankIntro", UIParent, "BackdropTemplate")
@@ -2263,8 +2219,6 @@ local function ShowIntro()
   teaser:SetPoint("BOTTOM", 0, 22)
   teaser:SetText("Your IMOB bank today: empty. Your first deposit is one fight away.")
   teaser:SetTextColor(0.92, 0.90, 0.84)
-  LogNote("intro-created", "frame built")
-  introCheckAt = (GetTime and GetTime() or 0) + 3
 end
 
 -- ------------------------------------------------------------------
@@ -2291,7 +2245,7 @@ local function CreateMinimapButton()
   btn:SetSize(32, 32)
   btn:SetFrameStrata("MEDIUM")
   btn:SetFrameLevel(8)
-  btn:RegisterForClicks("LeftButtonUp")
+  btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   btn:RegisterForDrag("LeftButton")
 
   local icon = btn:CreateTexture(nil, "ARTWORK")
@@ -2328,7 +2282,37 @@ local function CreateMinimapButton()
     DB.settings.angle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
     PlaceButton()
   end)
-  btn:SetScript("OnClick", function() TogglePanel() end)
+  -- The minimap right-click menu (publish build, one-click rule,
+  -- 2026-12-19): the addon's own menu, mirroring the Titan menu's
+  -- entries — open the panel, and hide the button. The return path
+  -- is complete: /imob always opens the panel, and the panel's
+  -- "Show the minimap button" tick brings the button back.
+  local minimapMenu = nil
+  local function ToggleMinimapMenu()
+    if not minimapMenu then
+      minimapMenu = CreateFrame("Frame", "IdealMonsterObservationBankMinimapMenu", UIParent, "UIDropDownMenuTemplate")
+      UIDropDownMenu_Initialize(minimapMenu, function()
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = "Open the bank panel"
+        info.notCheckable = true
+        info.func = function() TogglePanel() end
+        UIDropDownMenu_AddButton(info)
+        info = UIDropDownMenu_CreateInfo()
+        info.text = "Hide minimap button"
+        info.notCheckable = true
+        info.func = function()
+          DB.settings.showMinimap = false
+          ApplyMinimapVisibility()
+          if panel and panel.minimapCheck then panel.minimapCheck:SetChecked(false) end
+        end
+        UIDropDownMenu_AddButton(info)
+      end)
+    end
+    ToggleDropDownMenu(1, nil, minimapMenu, btn, 0, 0)
+  end
+  btn:SetScript("OnClick", function(self, button)
+    if button == "RightButton" then ToggleMinimapMenu() else TogglePanel() end
+  end)
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -2336,7 +2320,9 @@ local function CreateMinimapButton()
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
-    GameTooltip:AddLine("Click to open. Drag to move the button.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Left click: open the panel", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Right click: Options", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Drag to move the button.", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2408,18 +2394,6 @@ ev:SetScript("OnUpdate", function(self, elapsed)
   if introShowAt and GetTime and GetTime() >= introShowAt then
     introShowAt = nil
     if not DB.settings.seenIntro then ShowIntro() end
-  end
-  if introCheckAt and GetTime and GetTime() >= introCheckAt then
-    introCheckAt = nil
-    if intro and intro.IsShown and intro:IsShown() then
-      LogNote("intro-shown", "SHOWN")
-    elseif intro then
-      LogNote("intro-shown", string.format("NOT SHOWN vis=%s alpha=%.2f",
-        tostring(intro.IsVisible and intro:IsVisible()),
-        (intro.GetAlpha and intro:GetAlpha()) or -1))
-    else
-      LogNote("intro-shown", "NOT SHOWN no-frame")
-    end
   end
 end)
 
