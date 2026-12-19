@@ -1,5 +1,17 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.48 — 2026-12-19
+
+The pop-up preview build — the first-run sharing screen
+can be looked at again, any time:
+
+- /imob popup opens the sharing pop-up on demand, in
+  preview mode, whatever the seen-it flag says. Both
+  buttons just close it and write nothing — sharing,
+  the tell-me tick and the seen-it flag are untouched.
+  Changing the sharing choice itself still lives on
+  the panel ticks and the /imob share switch.
+
 ## 0.2.47 — 2026-12-19
 
 The defaults talk build — the shipped defaults are the
