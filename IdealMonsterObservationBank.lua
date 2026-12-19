@@ -147,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
@@ -159,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
-  { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1420,13 +1420,23 @@ local function CreatePanel()
 
   -- About view: the family master page (about-tab-master.md) — same
   -- shared lines on every Ideal addon; only the family section and
-  -- this addon's own description/notes differ.
+  -- this addon's own description/notes differ. The page SCROLLS
+  -- (0.2.18; Jason's fit ruling, 2026-12-19): the completed master's
+  -- eight-entry family section outgrew the fixed view, so the text
+  -- rides a scroll child on IGUI's proven shape — the panel keeps
+  -- its size, the canonical content stays whole, and the text flows.
   local about = CreateFrame("Frame", nil, panel)
   about:SetPoint("TOPLEFT", 22, -68)
   about:SetPoint("BOTTOMRIGHT", -22, 40)
-  local abText = about:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  abText:SetPoint("TOPLEFT", 2, -2)
-  abText:SetWidth(505)
+  local abScroll = CreateFrame("ScrollFrame", nil, about, "UIPanelScrollFrameTemplate")
+  abScroll:SetPoint("TOPLEFT", about, "TOPLEFT", 4, -4)
+  abScroll:SetPoint("BOTTOMRIGHT", about, "BOTTOMRIGHT", -28, 4)
+  local abChild = CreateFrame("Frame", nil, abScroll)
+  abChild:SetSize(480, 1)
+  abScroll:SetScrollChild(abChild)
+  local abText = abChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  abText:SetPoint("TOPLEFT", abChild, "TOPLEFT", 4, 0)
+  abText:SetWidth(472)
   abText:SetJustifyH("LEFT")
   abText:SetTextColor(0.92, 0.90, 0.84)
   abText:SetText(
@@ -1437,10 +1447,29 @@ local function CreatePanel()
     "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
     "|cffffd200Other Ideal addons:|r\n" ..
     "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
-    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
+    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n" ..
+    "Ideal Guild Recruitment, Organization & Workspace (IGROW) — One light window onto the guild: a joins/lefts log with departure reasons, one-screen roster management, recruiting and welcomes — guild management in a single Ideal addon.\n" ..
+    "Ideal Talent Comparison Helper (ITCH) — Shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose.\n" ..
+    "Ideal Minimal Adjustable Gameplay Enhancer (IMAGE) — A flat, minimal skin for WoW Forever's unit frames, nameplates and tooltips — Blizzard's own UI underneath, unchanged. IMAGE paints how the game shows things; it never replaces how the game works.\n" ..
+    "Ideal Gold Overview, Live Display (IGOLD) — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.\n" ..
+    "Ideal One-Click Purveyor, Evaluator & Net (IOPEN) — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.\n" ..
+    "Ideal Gear Upgrade Informant (IGUI) — Judges whether a piece of gear is an upgrade for your current spec — it reads the item's stats from the game itself and scores it against what you are wearing, and when a clean judgement cannot be made, it says so instead of guessing.\n\n" ..
     "|cffffd200Notes:|r\n" ..
     "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
     "What changed in each build: see the What's New tab.")
+  abScroll:EnableMouseWheel(true)
+  abScroll:SetScript("OnMouseWheel", function(self, delta)
+    local range = self:GetVerticalScrollRange() or 0
+    local new = (self:GetVerticalScroll() or 0) - (delta or 0) * 24
+    if new < 0 then new = 0 end
+    if new > range then new = range end
+    self:SetVerticalScroll(new)
+  end)
+  local function SizeAbout()
+    local h = abText:GetStringHeight() or 0
+    if h > 0 then abChild:SetHeight(h + 4) end
+  end
+  about:SetScript("OnShow", SizeAbout)
   about:Hide()
   panel.about = about
 
