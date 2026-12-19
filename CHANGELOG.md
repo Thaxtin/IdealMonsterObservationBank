@@ -1,5 +1,22 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.51 — 2026-12-19
+
+The banner-through-the-spyglass build — the sharing
+pop-up's banner now runs through the spyglass instead
+of sitting over it, and its wording steps up a size:
+
+- The crimson band drops to the spyglass's own line
+  and runs into it from both sides, so the glass
+  stands on the band as its centrepiece, breaking
+  the solid block the plate made across the top;
+  the title moves to just below the band.
+- The body wording is one font step larger — the
+  same face, raised from 12 to 14 — so the three
+  short beats fill the dialog better. Title,
+  subtitle, tick, buttons and tail keep their
+  sizes, and no words, labels or behaviour change.
+
 ## 0.2.50 — 2026-12-19
 
 The tick-by-the-choices build — on the sharing screen,

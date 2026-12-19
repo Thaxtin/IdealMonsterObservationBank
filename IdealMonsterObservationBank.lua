@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.51", "The sharing screen's banner now runs through its spyglass: the crimson band drops to the glass's own line and meets it from both sides, so the spyglass stands on the band as its centrepiece instead of hanging under a solid block, and the title sits just below the band. The wording is one step larger, too, so the three short beats fill the screen better. No words, buttons or choices change." },
   { "0.2.50", "The tell-me tick moves down by the choices: on the sharing screen, the question about hearing in chat when your bank grows from sharing now sits just above the Share and Keep private buttons — the decision it belongs to — instead of up under the wording. The words, the buttons and the choice itself are unchanged." },
   { "0.2.49", "The sharing screen wears the family dress: its header carries the same crimson banner plate as the panel, with the spyglass still at its centre, its buttons are the family's own house kit, and the screen drags by its top like the panel does. Its wording is much shorter, too — what IMOB does, what sharing does, and whose choice it is, in three short lines. The choice itself works exactly as before." },
   { "0.2.48", "/imob popup: the first-run sharing screen opens again, any time — and it is live. Type /imob popup, and the choice is in front of you with the tell-me tick set the way you have it now; Share or Keep private takes effect on the spot, exactly as it did the first time. The panel ticks and /imob share still change it too." },
@@ -2831,6 +2832,14 @@ end
 -- it anchors just above the button row, at the body
 -- text's left edge, grouped with the decision it
 -- qualifies instead of trailing the wording.
+-- 0.2.51: the banner stops sitting over the spyglass
+-- and runs through it instead (Thaxtin's live catch,
+-- his mock approved in chat): the band drops to the
+-- spyglass's own line, centred on the glass, so the
+-- glass stands on the band as its centrepiece and
+-- breaks the rectangle; the title moves to just below
+-- the band. The body wording also steps up one font
+-- size, so the shorter text fills the dialog better.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
@@ -2867,15 +2876,18 @@ local function ShowIntro(revisit)
   -- A revisit dismissed with Esc ends the revisit too.
   intro:SetScript("OnHide", function() introRevisit = false end)
 
-  -- Header plate (0.2.49, treatment A from the mock,
-  -- Thaxtin's pick): the panel's own banner plate across
-  -- the pop-up's header — IdealBanner.tga through the
-  -- same three texcoord slices at the panel's geometry
-  -- (104px caps, 52 high, 20 in from the top corners),
-  -- so the first screen a player meets wears the
-  -- family's crimson and gold. Built before the spyglass
-  -- so the glass sits on the plate, still the
-  -- centrepiece above the title.
+  -- Header band (0.2.49, treatment A from the mock,
+  -- Thaxtin's pick; rearranged 0.2.51, his design): the
+  -- panel's own banner — IdealBanner.tga through the
+  -- same three texcoord slices (104px caps, 52 high) —
+  -- but dropped to the spyglass's own line: the band's
+  -- vertical centre is the glass's centre (both at -40),
+  -- so the band runs into the glass from both sides and
+  -- the glass stands on it as the centrepiece, breaking
+  -- the solid block the 0.2.49 plate made across the
+  -- top. Built before the spyglass, and the glass draws
+  -- a sublayer above the slices, so it always sits on
+  -- the band, never under it.
   local platePath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
   local function PlateSlice(l, r)
     local t = intro:CreateTexture(nil, "ARTWORK")
@@ -2885,10 +2897,10 @@ local function ShowIntro(revisit)
     return t
   end
   local pLeft = PlateSlice(0, 0.125)
-  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -8)
+  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -14)
   pLeft:SetWidth(104)
   local pRight = PlateSlice(0.875, 1)
-  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -8)
+  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -14)
   pRight:SetWidth(104)
   local pCenter = PlateSlice(0.125, 0.875)
   pCenter:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
@@ -2896,26 +2908,41 @@ local function ShowIntro(revisit)
   intro.plateSlices = { left = pLeft, center = pCenter, right = pRight }
 
   local glass = intro:CreateTexture(nil, "ARTWORK")
+  glass:SetDrawLayer("ARTWORK", 1)
   glass:SetSize(44, 44)
   glass:SetPoint("TOP", 0, -18)
   glass:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_02")
   glass:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
+  -- The title sits just below the band now (band bottom
+  -- at -66, title at -74 — the same 8 gap the title kept
+  -- under the old plate); subtitle and body follow at
+  -- their settled gaps, so the header stack's rhythm is
+  -- unchanged, only 6 lower.
   local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -68)
+  title:SetPoint("TOP", 0, -74)
   title:SetText("Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22)
 
   local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  open:SetPoint("TOP", 0, -94)
+  open:SetPoint("TOP", 0, -100)
   open:SetText("Welcome in — your IMOB bank is open.")
   open:SetTextColor(1, 0.87, 0.60)
 
   local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  body:SetPoint("TOPLEFT", 30, -122)
+  body:SetPoint("TOPLEFT", 30, -128)
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
+  -- One step larger (0.2.51, Thaxtin): the same face
+  -- GameFontNormal carries, raised 2 in height (12 to
+  -- 14), so the three short beats fill the dialog
+  -- instead of floating in it. Only the body grows —
+  -- title, subtitle, tick, buttons and tail keep their
+  -- sizes. The bottom-anchored tick and buttons leave
+  -- the grown body a clear run of the dialog's hollow.
+  local bodyFace, bodyHeight = body:GetFont()
+  if bodyFace and bodyHeight then body:SetFont(bodyFace, bodyHeight + 2) end
   -- The short wording (0.2.49, Thaxtin's text cut — a
   -- notification, not a tutorial; it supersedes the
   -- 2026-12-14 wording on his word): three beats only.
