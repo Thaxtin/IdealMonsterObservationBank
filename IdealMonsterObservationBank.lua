@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.11"
+local VERSION = "0.2.12"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -142,6 +142,9 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
+  { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
+  { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
   { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
   { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
@@ -152,9 +155,6 @@ local WHATS_NEW = {
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
   { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
   { "0.1.3", "The Titan Panel button answers a right-click now, with Titan's standard menu for the button — and the version shows in the Titan and minimap tooltips, like the rest of the family." },
-  { "0.1.2", "Bug fix: hovering some mobs threw an error and stopped that mob being banked — this client sometimes hands addons a protected health number that cannot be compared. IMOB now skips a protected number instead of tripping over it, so banking continues. The AddOns list also shows the Ideal seal now, like the rest of the family." },
-  { "0.1.1", "Load fix: IMOB now loads cleanly on this client — the /imob command, panel and minimap button work again — and fight facts (casts, kills, how hard a mob hits) are learned from combat chat messages, the feed this client actually provides." },
-  { "0.1.0", "First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen." },
 }
 
 -- One chat line on the first login after an update, once per

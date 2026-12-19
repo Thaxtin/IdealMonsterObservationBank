@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.12
+Fix (caught by Thaxtin's screenshot of his own panel): the in-game What's New page had fallen two versions behind — its newest entry was 0.2.9 in both the 0.2.10 and 0.2.11 builds, because the 0.2.10/0.2.11 notes were added to this changelog but never to the panel's own list. The 0.2.10 and 0.2.11 entries are in now (plus this one), the three oldest entries (0.1.0–0.1.2) retire to this changelog to keep the page fitting its panel, and IMOB's regression suite gains a permanent check: the What's New list's top entry must match the build version, so the page cannot drift again unnoticed.
+
 ## 0.2.11
 Two fixes from the 0.2.10 diagnostic log. (1) Self-merge guard: this client reports share-message senders by full name ("Thaxtin Liddlefeetz"), which the old bare UnitName comparison never matched — a player's own guild swaps could merge back into their own bank and double-count (three self-merges in one logged evening). The guard now compares the full name and first-name token as well. (2) First-run pop-up: the log proved the frame is built at login and is not shown three seconds later, every login — the world-entry settle appears to close it. The pop-up now shows five seconds after login instead of inside the login event; the diagnostic notes stay in and will read SHOWN if the fix lands.
 
