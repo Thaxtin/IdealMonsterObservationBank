@@ -64,10 +64,10 @@ local TT_DEFAULTS = {
   health = true,      -- health
   mana = true,        -- mana (0.2.19, capture audit row 17)
   drops = true,       -- best drops
-  value = true,       -- what a kill is worth (0.2.19, rows 6/7 + auction)
+  value = true,       -- average vendor value per kill (0.2.19; label settled 0.2.47)
   skin = true,        -- skinnable
-  beast = true,       -- tameable, and what it teaches
-  levelRange = false, -- level range
+  beast = false,      -- tameable, and what it teaches (ships OFF — defaults talk, 2026-12-19)
+  levelRange = true,  -- level range (ships ON — defaults talk, 2026-12-19)
   xp = true,          -- XP per kill and kills to level (0.2.19, rows 10/11)
   zones = false,      -- all zones seen
   diet = false,       -- what a tameable eats
@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.47", "The defaults talk, settled. A fresh install now shows level range, and keeps the hunter-only lines — tameable and what it teaches, and what a tameable eats — off until you tick them on. The value line reads Average vendor value per kill, on the options tick and on the mob alike. And the first-run sharing screen asks the tell-me question right there, under the choice it belongs to. Your own settings are untouched — defaults only ever fill blanks, so only new banks start this way." },
   { "0.2.46", "The minimap button's right-click menu is gone: its only entry opened the panel, which the left click already does. Right click now does nothing; left click opens the panel, and dragging still moves the button." },
   { "0.2.45", "Scrollbars wear the family face: IMOB's bars are skinned to the same recipe the rest of the family uses — slim at 10 wide, no framed track, a plain dim-gold thumb. What's New, About and both Bank scrolls all wear it; the arrows stay gone, and wheel, drag and hide-when-it-fits work exactly as before." },
   { "0.2.44", "Scrollbars stay plain: the game's scroll frame brought its arrow buttons back each time a page refreshed, so they are now hidden again at every refresh. Plain bar, no arrows, on What's New, About and both Bank scrolls — wheel and drag exactly as before." },
@@ -1145,11 +1146,12 @@ local function BuildBankLines(rec)
   end
   if tt.value and (rec.loots or 0) > 0 then
     -- Mob value (0.2.19, rows 6/7): era coin average plus era
-    -- vendor-value average — what a kill is worth at the vendor,
-    -- from matched era pairs only.
+    -- vendor-value average — the average vendor value of a
+    -- kill, from matched era pairs only. The line carries the
+    -- panel tick's own words (label settled 0.2.47).
     local total = ((rec.pcopper or 0) + (rec.pitemValue or 0)) / rec.loots
     if total > 0 then
-      Double("Value (average)", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
+      Double("Average vendor value per kill", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
     end
     -- Auction value (0.2.19): expected auction worth per loot,
     -- priced LIVE from the player's own pricing addon and labelled
@@ -1826,7 +1828,7 @@ local TT_BOXES = {
   { "health", "Health" },
   { "mana", "Mana" },
   { "drops", "Best drops" },
-  { "value", "What a kill is worth" },
+  { "value", "Average vendor value per kill" },
   { "skin", "Skinnable" },
   { "beast", "Tameable, and what it teaches" },
   { "levelRange", "Level range" },
@@ -2861,10 +2863,24 @@ local function ShowIntro()
   tail:SetTextColor(0.92, 0.90, 0.84)
   tail:SetText("Collecting is always on — that is your own IMOB bank. Sharing is your choice, and you can change it any time from the spyglass button by your minimap.")
 
+  -- The tell-me tick rides the sharing choice (0.2.47,
+  -- defaults talk): asked here, under the choice it belongs
+  -- to, instead of leaving a new player to find it in the
+  -- panel. Built like the panel's own checkboxes; starts
+  -- unticked. Share applies it, Private leaves it off.
+  local tellCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
+  tellCheck:SetSize(22, 22)
+  tellCheck:SetPoint("TOPLEFT", tail, "BOTTOMLEFT", 0, -12)
+  local tellLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  tellLabel:SetPoint("LEFT", tellCheck, "RIGHT", 2, 0)
+  tellLabel:SetText("Tell me in chat when my IMOB bank grows from sharing")
+  tellLabel:SetTextColor(0.92, 0.90, 0.84)
+
   local shareBtn = HouseButton(intro, "Share my deposits", 170)
   shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
   shareBtn:SetScript("OnClick", function()
     DB.settings.share = true
+    DB.settings.shareChatLine = tellCheck:GetChecked() and true or false
     DB.settings.seenIntro = true
     intro:Hide()
     Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
@@ -2873,6 +2889,7 @@ local function ShowIntro()
   privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
   privBtn:SetScript("OnClick", function()
     DB.settings.share = false
+    DB.settings.shareChatLine = false
     DB.settings.seenIntro = true
     intro:Hide()
     Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")

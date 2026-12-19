@@ -1,5 +1,28 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.47 — 2026-12-19
+
+The defaults talk build — the shipped defaults are the
+ones Thaxtin settled in the defaults talk, and the
+first-run screen asks its question whole:
+
+- Fresh installs: the beast line (tameable, and what it
+  teaches) now starts OFF — it speaks only to hunters —
+  and level range starts ON. Zones seen and what a
+  tameable eats stay OFF; every other tooltip line
+  stays ON. Defaults only fill blanks: an existing
+  player's saved ticks are never overwritten, so
+  Thaxtin and Carol keep every tick they have set.
+- The value line has a clearer name: "Average vendor
+  value per kill" — on the options tick and on the mob
+  tooltip (and the Bank pane, which draws from the same
+  builder).
+- The first-run sharing pop-up gains the tell-me tick —
+  "Tell me in chat when my IMOB bank grows from
+  sharing", unticked — under the sharing choice, where
+  it belongs. Sharing applies the tick; keeping the
+  bank private leaves it off.
+
 ## 0.2.46 — 2026-12-19
 
 The minimap menu removal build — Thaxtin's verdict on the
