@@ -1,5 +1,32 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.38 — 2026-12-19
+
+The reconciliation fix build, from IMOB's plumbing tables
+(tooltip display and sharing/sync, studied against the field's
+Forever codebases and reconciled line by line):
+
+- Oversize records fragment for the wire. The addon channel
+  caps a message at 255 bytes and the richest records ran past
+  it (measured 24 of 779 real records, max 315) — their swaps
+  failed silently. A record that fits still sends as one
+  message; a bigger one travels in parts and reassembles whole.
+- A failed send no longer loses the record: dirty flags clear
+  when a send completes, not when it queues, and a reported
+  failure leaves the record dirty for the next swap.
+- Incoming numbers are validated at merge (finite, in range,
+  floored) and record names are length-capped — a crafted count
+  can no longer merge straight into the bank.
+- Swaps are accepted on group and guild channels only, the
+  channels IMOB itself sends on; a stranger's whisper carrying
+  the prefix no longer merges.
+- The tooltip handler refuses forbidden (protected) tooltips.
+- Minimap tooltip wording settled with the family standard:
+  "Right click: menu" (Titan's button keeps "Options").
+- The HookScript record is corrected in the code comments: the
+  0.1.0 claim was over-broad and is struck; IMOB's processor
+  route stands on its own proof.
+
 ## 0.2.37
 THE PUBLISH BUILD — IMOB's first release (Thaxtin's final SOP push, 2026-12-19). Everything on the filed publish list lands: the test-build diagnostic log is stripped entirely (LogNote, its store and every call site — shipping builds never log); the minimap button gains its right-click menu (Open the bank panel / Hide minimap button, return path via /imob and the panel tick) and its tooltip states both clicks, with drag on its own line; the Titan tooltip conforms to the family standard pair ("Left click: open the Ideal Monster Observation Bank panel" / "Right click: Options"); the About family section carries the full published set (IRS, IDLE, IGOLD, IOPEN, canonical lines, master order); the in-game What's New resets to the single "Published December 19, 2026" anchor per SOP §11. Defaults as ruled (counts on, diet off). Still publish-day-only, by nature: the CurseForge/Wago project IDs and packager wiring, and the repo going public — Thaxtin's taps.
 
@@ -141,3 +168,4 @@ Load fix: IMOB now loads cleanly on this client — the /imob command, panel and
 
 ## 0.1.0
 First test build: IMOB quietly banks the truth about the mobs you fight — casts, drops, whether they run — and shows it in their tooltips. Sharing is opt-in from the first-run screen.
+

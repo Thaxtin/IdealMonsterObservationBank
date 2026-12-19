@@ -1,6 +1,6 @@
 # Ideal Monster Observation Bank
 
-**Status:** unpublished test build — current build 0.2.37 — private repo only, not listed on CurseForge or Wago. **Holding pen:** worldwide bank upload (parked by decision); judging the collection test in numbers (parked).
+**Status:** v0.2.38 — current build 0.2.38, the reconciliation fix build. Sharing hardened end to end: records too big for one addon message (the richest ones — measured 24 of 779 real bank records over the 255-byte wire cap) now travel in parts and arrive whole, a failed send keeps its delta instead of losing it silently, incoming numbers are validated before they merge, and swaps are accepted on group and guild channels only. Tooltip lines stay off protected tooltips. Builds on v0.2.37, the publish build: the full Ideal family standard, the test log removed for shipping, and the About page naming the published family.
 
 Ideal Monster Observation Bank — quietly learns the truth about WoW Forever mobs: what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips.
 

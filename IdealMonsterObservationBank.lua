@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.38", "Sharing hardened. The biggest bank records now travel in parts, so a rich record is no longer lost on the swap; numbers arriving from other players are checked before they join your bank; and swaps are accepted on group and guild channels only. IMOB's tooltip lines also stay off protected tooltips now." },
   { "0.2.37", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
 
@@ -1267,8 +1268,9 @@ end
 
 -- Tooltip hook (0.1.1, reshaped 0.2.6). v0.1.0 called
 -- GameTooltip:HookScript in the middle of the file, unguarded; on
--- this client the method exists but THROWS (the IRS 1.6.2 lesson:
--- plain frames expose HookScript and throw on it), the main chunk
+-- this client a HookScript call threw inside it (in the same chunk
+-- as a forbidden event registration; the two were never isolated —
+-- see the correction at InstallTooltipHook below), the main chunk
 -- aborted at the hook, and everything below it — the event frame's
 -- handlers and the slash command — never ran (Jason's BugGrabber,
 -- 2026-12-06). 0.1.1 answered with SetScript chaining; 0.1.5 added
@@ -1290,9 +1292,16 @@ local function InstallTooltipHook()
   -- replaces rather than hooks can break the chain in either
   -- direction), the chain never fired on this engine (the bank
   -- filled on 0.1.4 while the standard tooltip stayed bare through
-  -- it, TipTac on or off), and the HookScript alternative is not
-  -- available — HookScript THROWS on GameTooltip on this client
-  -- (the 0.1.0 BugGrabber). What remains is append-only lines on the
+  -- it, TipTac on or off), and the HookScript alternative was
+  -- left alone. Correction (0.2.38, reconciliation T1): the old
+  -- note here claimed HookScript throws on GameTooltip on this
+  -- client, full stop — that claim is struck. 0.1.0's chunk died
+  -- at a HookScript call in the same breath as a forbidden event
+  -- registration, the exact error text was never preserved, and
+  -- five shipped Forever addons HookScript GameTooltip in
+  -- production. The processor door needs no hook, so the question
+  -- is moot for IMOB — but the record now says what it knows.
+  -- What remains is append-only lines on the
   -- processor's sanctioned moment, which is gentler than MI2's own
   -- GameTooltip mode (it rewrites line 2; IMOB never touches an
   -- existing line).
@@ -1301,6 +1310,10 @@ local function InstallTooltipHook()
     -- serves other tooltips too; IMOB's lines belong in GameTooltip
     -- and nowhere else.
     if self ~= GameTooltip then return end
+    -- A forbidden tooltip is a protected surface (0.2.38,
+    -- reconciliation T5): Sparkles and VendorKind both refuse
+    -- one outright; IMOB's lines never belong there either.
+    if self.IsForbidden and self:IsForbidden() then return end
     local ok, err = pcall(function()
       local _, unit = self:GetUnit()
       if unit then
@@ -1427,18 +1440,34 @@ local FLAGMAP = {
   n = "notTameable",
 }
 
+-- Numbers from the wire are validated, never trusted raw (0.2.38,
+-- reconciliation S3): tonumber alone accepts "1e999" (inf) and
+-- absurd magnitudes, and a crafted count would merge straight
+-- into the bank. WireNum returns nil for anything non-finite,
+-- negative or over the cap; counts floor to integers. The peers
+-- do the same (RareScanner's parser, TomTom's coordinate checks).
+local function WireNum(s, cap)
+  local n = tonumber(s)
+  if not n or n ~= n or n == math.huge or n == -math.huge or n < 0 then
+    return nil
+  end
+  cap = cap or 100000000
+  if n > cap then n = cap end
+  return math.floor(n)
+end
+
 local function MergeRecord(fields)
   local name = fields[1]
-  if type(name) ~= "string" or name == "" then return false end
+  if type(name) ~= "string" or name == "" or #name > 64 then return false end
   local rec = GetRecord(name, true)
   if not rec then return false end
   local before = (rec.sight or 0) + (rec.kills or 0)
-  rec.sight = rec.sight + (tonumber(fields[2]) or 0)
-  rec.kills = rec.kills + (tonumber(fields[3]) or 0)
-  local lo, hi = tonumber(fields[4]), tonumber(fields[5])
+  rec.sight = rec.sight + (WireNum(fields[2]) or 0)
+  rec.kills = rec.kills + (WireNum(fields[3]) or 0)
+  local lo, hi = WireNum(fields[4]), WireNum(fields[5])
   if lo and (not rec.lvlMin or lo < rec.lvlMin) then rec.lvlMin = lo end
   if hi and (not rec.lvlMax or hi > rec.lvlMax) then rec.lvlMax = hi end
-  local hp = tonumber(fields[6])
+  local hp = WireNum(fields[6])
   if hp and (not rec.hpMax or hp > rec.hpMax) then rec.hpMax = hp end
   if fields[7] ~= "" and not rec.ctype then rec.ctype = fields[7] end
   if fields[8] ~= "" and not rec.family then rec.family = fields[8] end
@@ -1459,14 +1488,14 @@ local function MergeRecord(fields)
   for _, pair in ipairs(Split(fields[15] or "", ";")) do
     local item, count = pair:match("^(.*)=(%d+)$")
     if item and item ~= "" then
-      rec.drops[item] = (rec.drops[item] or 0) + (tonumber(count) or 1)
+      rec.drops[item] = (rec.drops[item] or 0) + (WireNum(count) or 1)
     end
   end
   for _, pair in ipairs(Split(fields[16] or "", ";")) do
     local item, count = pair:match("^(.*)=(%d+)$")
     if item and item ~= "" then
       rec.flags.skinnable = true
-      rec.skinDrops[item] = (rec.skinDrops[item] or 0) + (tonumber(count) or 1)
+      rec.skinDrops[item] = (rec.skinDrops[item] or 0) + (WireNum(count) or 1)
     end
   end
   local flags = fields[17] or ""
@@ -1486,48 +1515,76 @@ local function MergeRecord(fields)
   -- a legacy 19-field message merges legacy facts only, and an era
   -- numerator never lands without its denominator beside it.
   if fields[20] then
-    rec.loots = (rec.loots or 0) + (tonumber(fields[20]) or 0)
-    rec.emptyLoots = (rec.emptyLoots or 0) + (tonumber(fields[21]) or 0)
+    rec.loots = (rec.loots or 0) + (WireNum(fields[20]) or 0)
+    rec.emptyLoots = (rec.emptyLoots or 0) + (WireNum(fields[21]) or 0)
     for _, pair in ipairs(Split(fields[22] or "", ";")) do
       local item, count = pair:match("^(.*)=(%d+)$")
-      if item and item ~= "" then rec.pdrops[item] = (rec.pdrops[item] or 0) + (tonumber(count) or 1) end
+      if item and item ~= "" then rec.pdrops[item] = (rec.pdrops[item] or 0) + (WireNum(count) or 1) end
     end
-    rec.pcopper = (rec.pcopper or 0) + (tonumber(fields[23]) or 0)
-    rec.skins = (rec.skins or 0) + (tonumber(fields[24]) or 0)
+    rec.pcopper = (rec.pcopper or 0) + (WireNum(fields[23]) or 0)
+    rec.skins = (rec.skins or 0) + (WireNum(fields[24]) or 0)
     for _, pair in ipairs(Split(fields[25] or "", ";")) do
       local item, count = pair:match("^(.*)=(%d+)$")
-      if item and item ~= "" then rec.pskin[item] = (rec.pskin[item] or 0) + (tonumber(count) or 1) end
+      if item and item ~= "" then rec.pskin[item] = (rec.pskin[item] or 0) + (WireNum(count) or 1) end
     end
-    rec.pitemValue = (rec.pitemValue or 0) + (tonumber(fields[26]) or 0)
-    local xlo, xhi = tonumber(fields[27]), tonumber(fields[28])
+    rec.pitemValue = (rec.pitemValue or 0) + (WireNum(fields[26]) or 0)
+    local xlo, xhi = WireNum(fields[27]), WireNum(fields[28])
     if xlo and (not rec.xpMin or xlo < rec.xpMin) then rec.xpMin = xlo end
     if xhi and (not rec.xpMax or xhi > rec.xpMax) then rec.xpMax = xhi end
     for _, pair in ipairs(Split(fields[29] or "", ";")) do
       local q, count = pair:match("^(%d+)=(%d+)$")
-      if q then local qn = tonumber(q) rec.quality[qn] = (rec.quality[qn] or 0) + (tonumber(count) or 0) end
+      if q then local qn = WireNum(q) if qn and qn <= 10 then rec.quality[qn] = (rec.quality[qn] or 0) + (WireNum(count) or 0) end end
     end
     for _, pair in ipairs(Split(fields[30] or "", ";")) do
       local item, q = pair:match("^(.*)=(%d+)$")
-      if item and item ~= "" and not rec.itemQuality[item] then rec.itemQuality[item] = tonumber(q) end
+      if item and item ~= "" and not rec.itemQuality[item] then rec.itemQuality[item] = WireNum(q) end
     end
-    rec.clothLoots = (rec.clothLoots or 0) + (tonumber(fields[31]) or 0)
-    local fk, lk = tonumber(fields[32]), tonumber(fields[33])
+    rec.clothLoots = (rec.clothLoots or 0) + (WireNum(fields[31]) or 0)
+    local fk, lk = WireNum(fields[32], 4000000000), WireNum(fields[33], 4000000000)
     if fk and (not rec.firstKill or fk < rec.firstKill) then rec.firstKill = fk end
     if lk and (not rec.lastKill or lk > rec.lastKill) then rec.lastKill = lk end
-    local mp = tonumber(fields[34])
+    local mp = WireNum(fields[34])
     if mp and (not rec.mpMax or mp > rec.mpMax) then rec.mpMax = mp end
     if fields[35] and fields[35] ~= "" and not rec.uclass then rec.uclass = fields[35] end
     for _, pair in ipairs(Split(fields[36] or "", ";")) do
       local item, count = pair:match("^(.*)=(%d+)$")
-      if item and item ~= "" then rec.gatherDrops[item] = (rec.gatherDrops[item] or 0) + (tonumber(count) or 1) end
+      if item and item ~= "" then rec.gatherDrops[item] = (rec.gatherDrops[item] or 0) + (WireNum(count) or 1) end
     end
     for _, pair in ipairs(Split(fields[37] or "", ";")) do
       local item, id = pair:match("^(.*)=(%d+)$")
-      if item and item ~= "" and not rec.pitemID[item] then rec.pitemID[item] = tonumber(id) end
+      if item and item ~= "" and not rec.pitemID[item] then rec.pitemID[item] = WireNum(id) end
     end
   end
   local after = (rec.sight or 0) + (rec.kills or 0)
   return after > before
+end
+
+-- Wire framing (0.2.38, reconciliation S4): the client's addon
+-- channel caps a message at 255 bytes — the whole field observes
+-- it (GRM hard-fails there, TomTom budgets 255 minus prefix,
+-- IGROW caps at 240) — and IMOB's richest records serialize past
+-- it (measured on the real banks: 24 of 779 records, max 315).
+-- An oversize record is therefore split into "P" parts under a
+-- small header; a record that fits keeps the single "R" message,
+-- so the wire stays append-compatible: an old receiver drops "P"
+-- as an unknown kind, which loses nothing it could have taken.
+local WIRE_CAP = 250
+local function SplitForWire(msg, name)
+  if #msg <= WIRE_CAP then return { msg } end
+  local chunkLen = 200
+  local total = math.ceil(#msg / chunkLen)
+  while true do
+    local header = "P\t" .. name .. "\t" .. total .. "/" .. total .. "\t"
+    if #header + chunkLen <= WIRE_CAP or chunkLen <= 40 then break end
+    chunkLen = chunkLen - 20
+    total = math.ceil(#msg / chunkLen)
+  end
+  local parts = {}
+  for i = 1, total do
+    parts[i] = "P\t" .. name .. "\t" .. i .. "/" .. total .. "\t" ..
+      msg:sub((i - 1) * chunkLen + 1, i * chunkLen)
+  end
+  return parts
 end
 
 local function QueueSync(channel)
@@ -1541,8 +1598,11 @@ local function QueueSync(channel)
     if sent >= 25 then break end -- per-trigger cap; the rest stay dirty for next time
     local rec = DB.mobs[k]
     if rec then
-      sendQueue[#sendQueue + 1] = { channel = channel, msg = SerializeRecord(rec) }
-      DB.dirty[k] = nil
+      -- Dirty clears at SEND time now, not here (0.2.38): a delta
+      -- whose send failed used to be lost silently with its flag.
+      local msg = SerializeRecord(rec)
+      sendQueue[#sendQueue + 1] =
+        { channel = channel, name = k, msg = msg, parts = SplitForWire(msg, k) }
       sent = sent + 1
     else
       DB.dirty[k] = nil
@@ -1555,12 +1615,38 @@ local function ProcessSendQueue(elapsed)
   sendTimer = sendTimer - (elapsed or 0)
   if sendTimer > 0 then return end
   sendTimer = 0.25
-  local item = table.remove(sendQueue, 1)
+  local item = sendQueue[1]
   if not item then return end
+  item.nextPart = (item.nextPart or 0) + 1
+  local part = item.parts[item.nextPart]
+  local ok, res
   if C_ChatInfo and C_ChatInfo.SendAddonMessage then
-    pcall(C_ChatInfo.SendAddonMessage, PREFIX, item.msg, item.channel)
+    ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, part, item.channel)
   elseif SendAddonMessage then
-    pcall(SendAddonMessage, PREFIX, item.msg, item.channel)
+    ok, res = pcall(SendAddonMessage, PREFIX, part, item.channel)
+  else
+    ok = false
+  end
+  -- A failed send drops the item but NOT the delta (0.2.38): the
+  -- record simply stays dirty and re-queues at the next trigger.
+  -- Failure is a pcall error, an explicit false, or a non-Success
+  -- result code where the client reports one (TomTom and IGROW
+  -- both read it; a nil result counts as sent, the older shape).
+  local failed = (not ok) or res == false or
+    (type(res) == "number" and Enum and Enum.SendAddonMessageResult
+      and res ~= Enum.SendAddonMessageResult.Success)
+  if failed then
+    table.remove(sendQueue, 1)
+    return
+  end
+  if item.nextPart >= #item.parts then
+    table.remove(sendQueue, 1)
+    -- Clear dirty only if the record has not changed since it was
+    -- queued — a newer change keeps its flag and rides next time.
+    local rec = DB.mobs[item.name]
+    if rec and DB.dirty[item.name] and SerializeRecord(rec) == item.msg then
+      DB.dirty[item.name] = nil
+    end
   end
 end
 
@@ -1580,11 +1666,59 @@ local function IsSelfSender(sender)
   return sFirst ~= nil and mFirst ~= nil and sFirst == mFirst
 end
 
+-- Part reassembly (0.2.38): keyed by sender + record name, a
+-- 15-second expiry swept on each arrival, at most 4 records in
+-- flight per sender and 8 parts per record (APR's discipline at
+-- IMOB's scale). A completed buffer returns the whole "R" string.
+local reassembly = {}
+local function HandlePart(msg, sender)
+  local name, idx, total, chunk =
+    msg:match("^P\t(.-)\t(%d+)/(%d+)\t(.*)$")
+  if not name or name == "" then return nil end
+  idx, total = tonumber(idx), tonumber(total)
+  if not idx or not total or total < 1 or total > 8
+    or idx < 1 or idx > total then return nil end
+  local now = (GetTime and GetTime()) or 0
+  for key, buf in pairs(reassembly) do
+    if now - (buf.at or 0) > 15 then reassembly[key] = nil end
+  end
+  local key = (sender or "") .. "\n" .. name
+  local buf = reassembly[key]
+  if not buf or buf.total ~= total then
+    local pending = 0
+    local head = (sender or "") .. "\n"
+    for k2 in pairs(reassembly) do
+      if k2:sub(1, #head) == head then pending = pending + 1 end
+    end
+    if pending >= 4 then return nil end
+    buf = { parts = {}, total = total, at = now }
+    reassembly[key] = buf
+  end
+  buf.parts[idx] = chunk
+  buf.at = now
+  for i = 1, total do
+    if buf.parts[i] == nil then return nil end
+  end
+  reassembly[key] = nil
+  return table.concat(buf.parts)
+end
+
 local function OnAddonMessage(prefix, msg, channel, sender)
   if prefix ~= PREFIX then return end
   if not DB.settings.share then return end
   if type(msg) ~= "string" then return end
+  -- Only the distributions IMOB itself sends on are accepted
+  -- (0.2.38, reconciliation S1): channel routing then enforces
+  -- roster membership the way the field's peers require, and a
+  -- stranger's whisper carrying the prefix no longer merges.
+  if channel ~= "GUILD" and channel ~= "PARTY" and channel ~= "RAID" then
+    return
+  end
   if IsSelfSender(sender) then return end
+  if msg:sub(1, 2) == "P\t" then
+    msg = HandlePart(msg, sender)
+    if not msg then return end
+  end
   local fields = Split(msg, "\t")
   if fields[1] ~= "R" then return end
   table.remove(fields, 1)
@@ -2321,7 +2455,7 @@ local function CreateMinimapButton()
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine("Left click: open the panel", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Right click: Options", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Right click: menu", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Drag to move the button.", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
