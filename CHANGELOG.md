@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.11
+Two fixes from the 0.2.10 diagnostic log. (1) Self-merge guard: this client reports share-message senders by full name ("Thaxtin Liddlefeetz"), which the old bare UnitName comparison never matched — a player's own guild swaps could merge back into their own bank and double-count (three self-merges in one logged evening). The guard now compares the full name and first-name token as well. (2) First-run pop-up: the log proved the frame is built at login and is not shown three seconds later, every login — the world-entry settle appears to close it. The pop-up now shows five seconds after login instead of inside the login event; the diagnostic notes stay in and will read SHOWN if the fix lands.
+
 ## 0.2.10
 Diagnostic test build (no behaviour change): the first-run sharing pop-up has apparently never landed for either of IMOB's two players — the seenIntro flag is false in every saved bank on file, and neither player recalls seeing it — so the test log now notes the intro path (entered / frame built / actually shown three seconds later). The log also notes the sender name on each merged share record, to settle where the received counter's numbers have been coming from. Both notes are anomalies-only lines in the existing capped test log and come out with it in any shipping build.
 

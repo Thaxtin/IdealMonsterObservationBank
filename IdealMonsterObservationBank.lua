@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.10"
+local VERSION = "0.2.11"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -1042,11 +1042,27 @@ local function ProcessSendQueue(elapsed)
   end
 end
 
+-- This client reports addon-message senders by FULL name ("Thaxtin
+-- Liddlefeetz") while UnitName("player") does not match that string,
+-- so the bare comparison let a player's own guild swaps merge back
+-- into their own bank (proven by the 0.2.10 sender log: three
+-- self-merges in one evening). Compare full name and first token too.
+local function IsSelfSender(sender)
+  if type(sender) ~= "string" or sender == "" then return false end
+  local me = UnitName and UnitName("player")
+  if me and sender == me then return true end
+  local full = GetUnitName and GetUnitName("player", true)
+  if full and sender == full then return true end
+  local sFirst = sender:match("^(%S+)")
+  local mFirst = (full or me) and (full or me):match("^(%S+)")
+  return sFirst ~= nil and mFirst ~= nil and sFirst == mFirst
+end
+
 local function OnAddonMessage(prefix, msg, channel, sender)
   if prefix ~= PREFIX then return end
   if not DB.settings.share then return end
   if type(msg) ~= "string" then return end
-  if sender and UnitName and sender == UnitName("player") then return end
+  if IsSelfSender(sender) then return end
   local fields = Split(msg, "\t")
   if fields[1] ~= "R" then return end
   table.remove(fields, 1)
@@ -1337,6 +1353,7 @@ end
 -- ------------------------------------------------------------------
 local intro = nil
 local introCheckAt = nil
+local introShowAt = nil
 local function ShowIntro()
   LogNote("intro-enter", intro and "reshow" or "create")
   if intro then
@@ -1558,9 +1575,21 @@ ev:SetScript("OnUpdate", function(self, elapsed)
     guildSyncAt = nil
     if IsInGuild and IsInGuild() then QueueSync("GUILD") end
   end
+  if introShowAt and GetTime and GetTime() >= introShowAt then
+    introShowAt = nil
+    if not DB.settings.seenIntro then ShowIntro() end
+  end
   if introCheckAt and GetTime and GetTime() >= introCheckAt then
     introCheckAt = nil
-    LogNote("intro-shown", (intro and intro.IsShown and intro:IsShown()) and "SHOWN" or "NOT SHOWN")
+    if intro and intro.IsShown and intro:IsShown() then
+      LogNote("intro-shown", "SHOWN")
+    elseif intro then
+      LogNote("intro-shown", string.format("NOT SHOWN vis=%s alpha=%.2f",
+        tostring(intro.IsVisible and intro:IsVisible()),
+        (intro.GetAlpha and intro:GetAlpha()) or -1))
+    else
+      LogNote("intro-shown", "NOT SHOWN no-frame")
+    end
   end
 end)
 
@@ -1599,7 +1628,15 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
     if DB.settings.share and IsInGuild and IsInGuild() then
       guildSyncAt = (GetTime and GetTime() or 0) + 10
     end
-    if not DB.settings.seenIntro then ShowIntro() end
+    -- 0.2.11: the intro is shown on a short delay, not inside the
+    -- login event — the 0.2.10 log proved the frame is built at
+    -- login and is NOT SHOWN three seconds later, every login, so
+    -- something in the world-entry settle closes it (it sits in
+    -- UISpecialFrames). Five seconds past login the world has
+    -- settled; the intro-shown note verifies the fix.
+    if not DB.settings.seenIntro then
+      introShowAt = (GetTime and GetTime() or 0) + 5
+    end
 
   elseif event == "PLAYER_TARGET_CHANGED" then
     NoteUnitGUID("target")
