@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.28", "The tooltip's counts line can now tell your own kills from the bank's: beside the shared Killed total you'll see 'yours N' — counted only on your own client, never shared, never merged with anyone else's. It starts counting from this version; kills banked before it stay part of the shared total." },
   { "0.2.27", "The subtitle under the title is pinned to the banner itself now, instead of hanging off the title — it sits right under the title lettering, in the middle of the banner, and cannot drift down to the banner's edge again." },
   { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
   { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
-  { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -189,7 +189,7 @@ end
 local function NewRecord(name)
   return {
     name = name,
-    sight = 0, kills = 0,
+    sight = 0, kills = 0, ownKills = 0,
     zones = {}, casts = {}, styles = {},
     drops = {}, skinDrops = {},
     flags = {},
@@ -231,6 +231,7 @@ local function GetRecord(name, create)
     if type(rec.flags) ~= "table" then rec.flags = {} end
     if type(rec.sight) ~= "number" then rec.sight = 0 end
     if type(rec.kills) ~= "number" then rec.kills = 0 end
+    if type(rec.ownKills) ~= "number" then rec.ownKills = 0 end
   end
   return rec
 end
@@ -549,6 +550,13 @@ local function CreditKill(name, xp)
   if killStamp[name] and (now - killStamp[name]) < 5 then return end
   killStamp[name] = now
   rec.kills = rec.kills + 1
+  -- Own kills (0.2.28, Thaxtin's ask from live play): a second
+  -- counter only THIS client ever increments — it is never
+  -- serialised, never shared, never merged, so the tooltip can
+  -- set the player's own history beside the bank's pooled
+  -- total. It counts from this build forward; kills banked
+  -- before it are blended into the pooled number for good.
+  rec.ownKills = (rec.ownKills or 0) + 1
   -- First/last kill stamps (0.2.19, capture audit row 23): both
   -- absolute (MI2 stores last-kill as a duration since first — a
   -- quirk not copied). No tooltip line; bank data for the record.
@@ -1263,6 +1271,9 @@ local function AddBankLines(tooltip, unit)
   end
   if tt.counts then
     local countsText = string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0)
+    if (rec.ownKills or 0) > 0 then
+      countsText = countsText .. string.format(" · yours %d", rec.ownKills)
+    end
     if (rec.loots or 0) > 0 then
       countsText = countsText .. string.format(" · Looted %d", rec.loots)
       if (rec.emptyLoots or 0) > 0 then

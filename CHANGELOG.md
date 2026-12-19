@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.28
+Own kills (Thaxtin's ask from live play, 2026-12-19: the tooltip's Killed count is the shared bank's, and he asked whether his own could be pulled — they couldn't; the data was never kept apart). A new per-record counter, ownKills, increments only in CreditKill on the local client. It is never serialised (the wire is unchanged, fields 1–37), never merged, and the suite pins its absence from both SerializeRecord and MergeRecord. The tooltip counts line gains a "· yours N" segment after the pooled Killed total, shown only when N > 0 so a fresh record never reads as broken. It counts from this build forward — earlier kills are blended into the pooled total for good, and the What's New entry says so plainly. Scope ledger item 2 amended (collection grows by a local-only fact). The test log stays (test vehicle).
+
 ## 0.2.27
 Fix-lane (Thaxtin's third flag on the subtitle, live on 0.2.26: "header line still too low"). The subtitle no longer hangs off the title at all — it is pinned to the panel at TOP (0, -44), ~3px under the title capitals at the settled 20pt fit. Root cause, finally measured out: Cinzel's line height at 20pt runs ~1.7× its cap height, so the title's box carries a deep band of empty leading under the glyphs, and EVERY box-derived subtitle anchor (centre box 0.2.24, SOP TOP anchor 0.2.25, IOPEN's construction 0.2.26) inherited that band and landed the line on the plate's bottom edge. IOPEN escapes it only because its long name fits at ~14pt, where the box is short. A plate-pinned anchor cannot drift with the box. The test log stays (test vehicle).
 
