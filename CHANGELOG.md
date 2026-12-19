@@ -1,5 +1,25 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.46 — 2026-12-19
+
+The minimap menu removal build — Thaxtin's verdict on the
+publish build's minimap right-click menu: redundant. Its
+only entry was "Open the bank panel", which is what the
+left click already does:
+
+- The menu is removed whole — the dropdown construction,
+  its initialisation and the right-click branch that
+  opened it. A right click on the minimap button now
+  does nothing.
+- The minimap tooltip loses its "Right click: menu"
+  line. What remains: the bank stats, then "Left click:
+  open the panel", then "Drag to move the button." —
+  the drag line directly under the left-click line,
+  nothing after it.
+- Untouched: the left click still toggles the panel,
+  the drag still never fires the click, the panel's
+  hide tick, and the Titan button with its own menu.
+
 ## 0.2.45 — 2026-12-19
 
 The family scrollbar build — Thaxtin's nitpick, with all

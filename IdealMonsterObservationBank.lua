@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.46", "The minimap button's right-click menu is gone: its only entry opened the panel, which the left click already does. Right click now does nothing; left click opens the panel, and dragging still moves the button." },
   { "0.2.45", "Scrollbars wear the family face: IMOB's bars are skinned to the same recipe the rest of the family uses — slim at 10 wide, no framed track, a plain dim-gold thumb. What's New, About and both Bank scrolls all wear it; the arrows stay gone, and wheel, drag and hide-when-it-fits work exactly as before." },
   { "0.2.44", "Scrollbars stay plain: the game's scroll frame brought its arrow buttons back each time a page refreshed, so they are now hidden again at every refresh. Plain bar, no arrows, on What's New, About and both Bank scrolls — wheel and drag exactly as before." },
   { "0.2.43", "Scrollbars go plain: the arrow buttons at the ends of IMOB's scrollbars are gone. The What's New, About and Bank pages scroll on a plain bar now, like the rest of the Ideal family — the wheel, the drag and the hide-when-it-fits all work exactly as before." },
@@ -2944,29 +2945,16 @@ local function CreateMinimapButton()
     DB.settings.angle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
     PlaceButton()
   end)
-  -- The minimap right-click menu (publish build, one-click rule,
-  -- 2026-12-19): the addon's own menu, holding the one entry —
-  -- open the panel. The hide entry it carried at first is REMOVED
-  -- (0.2.39, family ruling 2026-12-19): menus carry no hide entry
-  -- at all; the panel's "Show the minimap button" tick is the
-  -- ONLY hide, a deliberate act in a place that cannot itself
-  -- disappear. /imob always opens the panel.
-  local minimapMenu = nil
-  local function ToggleMinimapMenu()
-    if not minimapMenu then
-      minimapMenu = CreateFrame("Frame", "IdealMonsterObservationBankMinimapMenu", UIParent, "UIDropDownMenuTemplate")
-      UIDropDownMenu_Initialize(minimapMenu, function()
-        local info = UIDropDownMenu_CreateInfo()
-        info.text = "Open the bank panel"
-        info.notCheckable = true
-        info.func = function() TogglePanel() end
-        UIDropDownMenu_AddButton(info)
-      end)
-    end
-    ToggleDropDownMenu(1, nil, minimapMenu, btn, 0, 0)
-  end
+  -- No minimap right-click menu (0.2.46, Thaxtin's ruling
+  -- 2026-12-19): the menu the publish build carried (0.2.37)
+  -- held one entry, "Open the bank panel" — a duplicate of
+  -- the left click, redundant by his word. It is removed
+  -- whole: a right click on the button does nothing. (Its
+  -- hide entry was already removed in 0.2.39 — the panel's
+  -- "Show the minimap button" tick is the only hide.)
+  -- /imob always opens the panel.
   btn:SetScript("OnClick", function(self, button)
-    if button == "RightButton" then ToggleMinimapMenu() else TogglePanel() end
+    if button == "LeftButton" then TogglePanel() end
   end)
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
@@ -2977,7 +2965,6 @@ local function CreateMinimapButton()
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine("Left click: open the panel", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Drag to move the button.", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Right click: menu", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
