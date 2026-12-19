@@ -1,5 +1,43 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.39 — 2026-12-19
+
+The Bank tab build (HQ-cleared brief, four binding conditions):
+
+- A fourth panel tab, Bank, built exactly like the existing
+  three — same house-kit button, same selection pair (gold
+  underline, active/inactive label shades). Inside the existing
+  panel: a search box at top, a scrolling list of banked mob
+  names on the left, a fact pane on the right. Both scrolls
+  carry a visible scrollbar whenever they scroll and hide it
+  only when the content fits whole; opening the tab lands the
+  list at its top.
+- One source for the facts: the per-record line generation was
+  extracted from the tooltip path into a shared builder
+  (BuildBankLines) returning line descriptors, and BOTH the
+  GameTooltip path and the Bank pane consume it — the pane and
+  the tooltip cannot drift.
+- The tab is read-only: no edit or delete control anywhere on
+  it. Search text and the selected mob are session-only —
+  nothing on the tab is persisted to SavedVariables.
+- The list shows every banked mob name, sorted, filterable by
+  plain substring search (compares protected); clicking a name
+  selects it — marked with the family gold treatment — and
+  renders its facts in the pane.
+- The tooltip's pale-green lines (0.8, 1, 0.8) come onto the
+  family tiers: the "Drops seen:" header in landmark gold, the
+  fact lines ("+N more", Cloth, Skinnable, Gathered, Tameable /
+  Not tameable) in body cream. None of the old colour remains.
+- Kind line classification colours: the type/family half
+  renders body cream and only the rider is coloured — Elite,
+  Rare Elite and Boss in landmark gold, Rare in silver
+  (ccd3e0), via hex escapes in the string.
+- The minimap right-click menu loses its "Hide minimap button"
+  entry entirely (family ruling: the panel tick is the only
+  hide); "Open the bank panel" stays.
+- The minimap tooltip's click lines group by button: left
+  click, then drag, then right click.
+
 ## 0.2.38 — 2026-12-19
 
 The reconciliation fix build, from IMOB's plumbing tables

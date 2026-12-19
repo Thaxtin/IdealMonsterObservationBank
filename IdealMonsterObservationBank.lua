@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.39", "A Bank tab joins the panel: search your whole bank, pick any mob, and read its banked facts right there — the same lines its tooltip shows, drawn from the same source, so the two can never disagree. The tooltip's pale-green lines move to the family gold and cream, and the Kind line's Elite and Boss now wear gold while Rare wears silver. The minimap button's right-click menu holds only Open the bank panel — the panel's tick is the one place the button hides." },
   { "0.2.38", "Sharing hardened. The biggest bank records now travel in parts, so a rich record is no longer lost on the swap; numbers arriving from other players are checked before they join your bank; and swaps are accepted on group and guild channels only. IMOB's tooltip lines also stay off protected tooltips now." },
   { "0.2.37", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
@@ -942,34 +943,24 @@ local function QualityHex(storedQ)
     math.floor((col.r or 1) * 255), math.floor((col.g or 1) * 255), math.floor((col.b or 1) * 255))
 end
 
-local function AddBankLines(tooltip, unit)
-  if not unit or not UnitExists(unit) then return end
-  if UnitIsPlayer and UnitIsPlayer(unit) then return end
-  local name = UnitName and UnitName(unit) or nil
-  if not name then return end
-  local rec = GetRecord(name, false)
-  if not rec then return end
-  -- Already-on guard (0.1.6): this client's unit tooltip REBUILDS in
-  -- place while it stays up (health ticks during a fight), and each
-  -- rebuild wipes lines added to it. The old shown-flag guard blocked
-  -- re-adding after a rebuild until the tooltip hid — Jason watched
-  -- the bank lines pop in and out at random on the same mob a second
-  -- apart (2026-12-13). So don't trust a flag: look at the tooltip
-  -- itself. If our header is already among its lines, they survived;
-  -- if a rebuild wiped them, the header is gone and we add them anew.
-  local tipName = tooltip.GetName and tooltip:GetName()
-  if tipName and tooltip.NumLines then
-    for i = 1, tooltip:NumLines() do
-      local fs = _G[tipName .. "TextLeft" .. i]
-      if fs and fs.GetText and fs:GetText() == "Ideal Monster Observation Bank" then
-        return
-      end
-    end
-  end
+-- Fact-line builder (0.2.39, Bank tab brief condition 3): the
+-- ONE source for what a record renders as. The GameTooltip path
+-- (AddBankLines, below) and the panel's Bank tab both consume
+-- these descriptors, so the pane can never drift from the
+-- tooltip. A descriptor is { left, right, r, g, b, rr, gg, bb,
+-- wrap }: right nil means a full-width line in r/g/b (wrap is
+-- its wrap flag); otherwise a two-column line, left text in
+-- r/g/b and right text in rr/gg/bb.
+local function BuildBankLines(rec)
   local tt = DB.settings.tt
-  local GOLD = { 1, 0.82, 0 }
-  tooltip:AddLine(" ")
-  tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
+  local lines = {}
+  local function Line(text, r, g, b, wrap)
+    lines[#lines + 1] = { left = text, r = r, g = g, b = b, wrap = wrap }
+  end
+  local function Double(left, right, r, g, b, rr, gg, bb)
+    lines[#lines + 1] = { left = left, right = right,
+      r = r, g = g, b = b, rr = rr, gg = gg, bb = bb }
+  end
   -- Long lists (casts, drops, skins, zones, diet) are full-width
   -- lines, never right-column double lines (0.1.7): a wrapped
   -- right column collides with the next line's right value —
@@ -985,10 +976,10 @@ local function AddBankLines(tooltip, unit)
   -- block is the loudest slot we own, so the warnings live there,
   -- above Health, Fights and Casts.
   if tt.runs and rec.flags.runs then
-    tooltip:AddLine("* RUNS at low health *", 1, 0.45, 0.35)
+    Line("* RUNS at low health *", 1, 0.45, 0.35)
   end
   if tt.help and rec.flags.help then
-    tooltip:AddLine("* CALLS FOR HELP *", 1, 0.45, 0.35)
+    Line("* CALLS FOR HELP *", 1, 0.45, 0.35)
   end
   -- split in 0.2.4: enrage is learnable (the emote wire); self-heal
   -- lost its last feeder with the spell names in 0.2.3, so each
@@ -997,13 +988,13 @@ local function AddBankLines(tooltip, unit)
     local parts = {}
     if tt.healEnrage and rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
     if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "* ENRAGES *" end
-    tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
+    Line(table.concat(parts, " · "), 1, 0.6, 0.3)
   end
   if tt.health and rec.hpMax then
-    tooltip:AddDoubleLine("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
+    Double("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.mana and rec.mpMax then
-    tooltip:AddDoubleLine("Mana", tostring(rec.mpMax), 0.9, 0.9, 0.9, 1, 1, 1)
+    Double("Mana", tostring(rec.mpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.kind and rec.ctype then
     -- What it IS (0.2.33, Thaxtin's direction): the Fights line
@@ -1012,29 +1003,34 @@ local function AddBankLines(tooltip, unit)
     -- below ("Casts spells"). In its place, the mob's kind: its
     -- creature type, its family when one is banked (beasts), and
     -- its classification riders — all facts banked at sighting.
+    -- Classification colour (0.2.39, Thaxtin's live call on the
+    -- Misha tooltip): the type/family half renders body cream
+    -- and only the rider is coloured, via hex escapes inside
+    -- the string — Elite, Rare Elite and Boss in landmark gold,
+    -- Rare in silver. No rider, plain cream.
     local detail = rec.ctype
     if rec.family then detail = detail .. " · " .. rec.family end
-    if rec.class == "rare" then detail = detail .. " · Rare"
-    elseif rec.class == "elite" then detail = detail .. " · Elite"
-    elseif rec.class == "rareelite" then detail = detail .. " · Rare Elite"
-    elseif rec.class == "worldboss" then detail = detail .. " · Boss" end
-    tooltip:AddDoubleLine("Kind", detail, 0.9, 0.9, 0.9, 1, 1, 1)
+    if rec.class == "rare" then detail = detail .. " · |cffccd3e0Rare|r"
+    elseif rec.class == "elite" then detail = detail .. " · |cffffd200Elite|r"
+    elseif rec.class == "rareelite" then detail = detail .. " · |cffffd200Rare Elite|r"
+    elseif rec.class == "worldboss" then detail = detail .. " · |cffffd200Boss|r" end
+    Double("Kind", detail, 0.92, 0.90, 0.84, 0.92, 0.90, 0.84)
   end
   if tt.casts then
     local casts = SortedSetKeys(rec.casts, 6)
     if #casts > 0 then
-      tooltip:AddLine("Casts: " .. table.concat(casts, ", "), 0.85, 0.9, 1, true)
+      Line("Casts: " .. table.concat(casts, ", "), 0.85, 0.9, 1, true)
     elseif rec.styles.cast then
       -- occurrence only (0.2.3): a hostile mob's spell names are
       -- secret values on this client; that it casts is the fact.
-      tooltip:AddLine("Casts spells", 0.85, 0.9, 1)
+      Line("Casts spells", 0.85, 0.9, 1)
     end
   end
   if tt.immune and (rec.flags.immStun or rec.flags.immFear) then
     local parts = {}
     if rec.flags.immStun then parts[#parts + 1] = "stun" end
     if rec.flags.immFear then parts[#parts + 1] = "fear" end
-    tooltip:AddLine("Immune to " .. table.concat(parts, " and "), 0.75, 0.85, 1)
+    Line("Immune to " .. table.concat(parts, " and "), 0.75, 0.85, 1)
   end
   if tt.drops then
     -- Tooltip tidy (0.2.17, settled with Thaxtin against MobInfo2's
@@ -1059,7 +1055,7 @@ local function AddBankLines(tooltip, unit)
       -- (and era percentage past the gate) right. Same cap.
       local shown = math.min(#items, 4)
       local eraLoots = rec.loots or 0
-      tooltip:AddLine("Drops seen:", 0.8, 1, 0.8)
+      Line("Drops seen:", 1, 0.82, 0.35)
       for i = 1, shown do
         -- Long names trimmed (0.2.17, gallery study; MI2 cuts at
         -- 35): a single full-length name could still set the width.
@@ -1076,10 +1072,10 @@ local function AddBankLines(tooltip, unit)
           local pct = math.min(100, math.ceil(rec.pdrops[items[i]] / eraLoots * 100))
           right = right .. " (" .. pct .. "%)"
         end
-        tooltip:AddDoubleLine(itemName, right, 0.9, 0.9, 0.9, 1, 1, 1)
+        Double(itemName, right, 0.9, 0.9, 0.9, 1, 1, 1)
       end
       if #items > shown then
-        tooltip:AddLine("+" .. (#items - shown) .. " more", 0.8, 1, 0.8)
+        Line("+" .. (#items - shown) .. " more", 0.92, 0.90, 0.84)
       end
     end
     -- Quality overview (0.2.19, row 8): coloured per-quality slot
@@ -1093,19 +1089,19 @@ local function AddBankLines(tooltip, unit)
         local count = rec.quality and rec.quality[q] or 0
         if count > 0 then
           if not qshown then
-            tooltip:AddLine("Loot quality:", 0.9, 0.9, 0.9)
+            Line("Loot quality:", 0.9, 0.9, 0.9)
             qshown = true
           end
           local pct = math.min(100, math.ceil(count / rec.loots * 100))
           local text = (QUALITY_NAMES[q] or "")
           local hex = QualityHex(q)
           if hex then text = "|cff" .. hex .. text .. "|r" end
-          tooltip:AddDoubleLine(text, count .. " (" .. pct .. "%)", 0.9, 0.9, 0.9, 1, 1, 1)
+          Double(text, count .. " (" .. pct .. "%)", 0.9, 0.9, 0.9, 1, 1, 1)
         end
       end
     end
     if (rec.clothLoots or 0) > 0 and (rec.loots or 0) > 0 then
-      tooltip:AddLine(string.format("Cloth: %d of %d loots", rec.clothLoots, rec.loots), 0.8, 1, 0.8)
+      Line(string.format("Cloth: %d of %d loots", rec.clothLoots, rec.loots), 0.92, 0.90, 0.84)
     end
     -- Average coin (0.2.6, the one borrow from the MobInfo2 display
     -- study): money drops bank as coin strings ("1 Silver 60 Copper")
@@ -1137,7 +1133,7 @@ local function AddBankLines(tooltip, unit)
       if g > 0 then bits[#bits + 1] = g .. "g" end
       if s > 0 then bits[#bits + 1] = s .. "s" end
       if c > 0 or #bits == 0 then bits[#bits + 1] = c .. "c" end
-      tooltip:AddDoubleLine("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
+      Double("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
   if tt.value and (rec.loots or 0) > 0 then
@@ -1146,7 +1142,7 @@ local function AddBankLines(tooltip, unit)
     -- from matched era pairs only.
     local total = ((rec.pcopper or 0) + (rec.pitemValue or 0)) / rec.loots
     if total > 0 then
-      tooltip:AddDoubleLine("Value (average)", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
+      Double("Value (average)", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
     end
     -- Auction value (0.2.19): expected auction worth per loot,
     -- priced LIVE from the player's own pricing addon and labelled
@@ -1164,7 +1160,7 @@ local function AddBankLines(tooltip, unit)
           end
         end
         if any and sum > 0 then
-          tooltip:AddDoubleLine("Auction (" .. provider.short .. ")",
+          Double("Auction (" .. provider.short .. ")",
             MoneyText(sum / rec.loots), 0.9, 0.9, 0.9, 1, 1, 1)
           break
         end
@@ -1186,7 +1182,7 @@ local function AddBankLines(tooltip, unit)
       end
       text = "Yes — " .. table.concat(parts, ", ")
     end
-    tooltip:AddLine("Skinnable: " .. text, 0.8, 1, 0.8, true)
+    Line("Skinnable: " .. text, 0.92, 0.90, 0.84, true)
   end
   if tt.skin and rec.gatherDrops and next(rec.gatherDrops) then
     local gathered = SortedKeysByCount(rec.gatherDrops, 3)
@@ -1194,7 +1190,7 @@ local function AddBankLines(tooltip, unit)
     for _, item in ipairs(gathered) do
       parts[#parts + 1] = item .. " x" .. (rec.gatherDrops[item] or 1)
     end
-    tooltip:AddLine("Gathered: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
+    Line("Gathered: " .. table.concat(parts, ", "), 0.92, 0.90, 0.84, true)
   end
   if tt.beast and rec.ctype == "Beast" then
     -- (Family rides the Kind line from 0.2.33; this block keeps
@@ -1202,23 +1198,23 @@ local function AddBankLines(tooltip, unit)
     if rec.flags.tameable then
       local text = "Tameable"
       if rec.teaches then text = text .. " — teaches " .. rec.teaches end
-      tooltip:AddLine(text, 0.8, 1, 0.8, true)
+      Line(text, 0.92, 0.90, 0.84, true)
     elseif rec.flags.notTameable then
-      tooltip:AddLine("Not tameable", 0.8, 1, 0.8, true)
+      Line("Not tameable", 0.92, 0.90, 0.84, true)
     end
     if tt.diet and rec.diet then
-      tooltip:AddLine("Eats: " .. rec.diet, 1, 1, 1, true)
+      Line("Eats: " .. rec.diet, 1, 1, 1, true)
     end
   end
   if tt.levelRange and rec.lvlMin then
     local range = rec.lvlMin == rec.lvlMax and tostring(rec.lvlMin)
       or (rec.lvlMin .. "-" .. (rec.lvlMax or rec.lvlMin))
-    tooltip:AddDoubleLine("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
+    Double("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.xp and rec.xpMin then
     local range = rec.xpMin == rec.xpMax and tostring(rec.xpMin)
       or (rec.xpMin .. "-" .. (rec.xpMax or rec.xpMin))
-    tooltip:AddDoubleLine("XP", range, 0.9, 0.9, 0.9, 1, 1, 1)
+    Double("XP", range, 0.9, 0.9, 0.9, 1, 1, 1)
     -- Kills to level (0.2.19, row 11): from the best XP seen for
     -- the name against the player's live XP; hidden at max level.
     if rec.xpMax and UnitXP and UnitXPMax then
@@ -1226,7 +1222,7 @@ local function AddBankLines(tooltip, unit)
       if cur and max and max > 0 and cur < max and rec.xpMax > 0 then
         local n = math.ceil((max - cur - rec.xpMax) / rec.xpMax) + 1
         if n > 0 then
-          tooltip:AddDoubleLine("# to level", tostring(n), 0.9, 0.9, 0.9, 1, 1, 1)
+          Double("# to level", tostring(n), 0.9, 0.9, 0.9, 1, 1, 1)
         end
       end
     end
@@ -1247,7 +1243,7 @@ local function AddBankLines(tooltip, unit)
       end
       if zones[2] then text = text .. ", " .. zones[2] end
       if #zones > 2 then text = text .. ", +" .. (#zones - 2) .. " more" end
-      tooltip:AddDoubleLine("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
+      Double("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
   if tt.counts then
@@ -1261,7 +1257,45 @@ local function AddBankLines(tooltip, unit)
         countsText = countsText .. string.format(" (%d empty)", rec.emptyLoots)
       end
     end
-    tooltip:AddLine(countsText, 0.6, 0.6, 0.6)
+    Line(countsText, 0.6, 0.6, 0.6)
+  end
+  return lines
+end
+
+local function AddBankLines(tooltip, unit)
+  if not unit or not UnitExists(unit) then return end
+  if UnitIsPlayer and UnitIsPlayer(unit) then return end
+  local name = UnitName and UnitName(unit) or nil
+  if not name then return end
+  local rec = GetRecord(name, false)
+  if not rec then return end
+  -- Already-on guard (0.1.6): this client's unit tooltip REBUILDS in
+  -- place while it stays up (health ticks during a fight), and each
+  -- rebuild wipes lines added to it. The old shown-flag guard blocked
+  -- re-adding after a rebuild until the tooltip hid — Jason watched
+  -- the bank lines pop in and out at random on the same mob a second
+  -- apart (2026-12-13). So don't trust a flag: look at the tooltip
+  -- itself. If our header is already among its lines, they survived;
+  -- if a rebuild wiped them, the header is gone and we add them anew.
+  local tipName = tooltip.GetName and tooltip:GetName()
+  if tipName and tooltip.NumLines then
+    for i = 1, tooltip:NumLines() do
+      local fs = _G[tipName .. "TextLeft" .. i]
+      if fs and fs.GetText and fs:GetText() == "Ideal Monster Observation Bank" then
+        return
+      end
+    end
+  end
+  local GOLD = { 1, 0.82, 0 }
+  tooltip:AddLine(" ")
+  tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
+  for _, line in ipairs(BuildBankLines(rec)) do
+    if line.right ~= nil then
+      tooltip:AddDoubleLine(line.left, line.right,
+        line.r, line.g, line.b, line.rr, line.gg, line.bb)
+    else
+      tooltip:AddLine(line.left, line.r, line.g, line.b, line.wrap)
+    end
   end
   tooltip:Show()
 end
@@ -1733,8 +1767,8 @@ end
 
 -- ------------------------------------------------------------------
 -- UI. House style follows IDLE/IRS: dialog frame with gold border,
--- hairline gold edges, pale-gold text. One panel, three tabs —
--- Options, What's New, About (family pattern).
+-- hairline gold edges, pale-gold text. One panel, four tabs —
+-- Options, What's New, About, Bank (the fourth from 0.2.39).
 -- ------------------------------------------------------------------
 local HOUSE_EDGE = { 0.85, 0.65, 0.25 }
 local function HouseBackdrop(frame, bgR, bgG, bgB, edge)
@@ -2177,6 +2211,244 @@ local function CreatePanel()
   about:Hide()
   panel.about = about
 
+  -- Bank view (0.2.39, HQ-cleared brief): a read-only window on
+  -- the bank itself — a search box, a scrolling list of banked
+  -- names, and a fact pane. The pane renders through
+  -- BuildBankLines, the SAME builder the GameTooltip path
+  -- consumes (brief condition 3: one source for the facts), so
+  -- the pane can never drift from the tooltip. READ-ONLY by
+  -- design: no edit or delete control exists anywhere on this
+  -- tab — a hand-edited bank stops being true data. Search
+  -- text and the selected mob are session-only locals below;
+  -- nothing on this tab is written to SavedVariables.
+  local bank = CreateFrame("Frame", nil, panel)
+  bank:SetPoint("TOPLEFT", 22, -100)
+  bank:SetPoint("BOTTOMRIGHT", -22, 40)
+  local bankSearch = ""
+  local bankSelected = nil
+  local RefreshBankList = function() end
+  local RefreshBankFacts = function() end
+
+  local bankSearchBox = CreateFrame("EditBox", nil, bank, "BackdropTemplate")
+  bankSearchBox:SetSize(196, 24)
+  bankSearchBox:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -4)
+  HouseBackdrop(bankSearchBox, 0.10, 0.03, 0.03, HOUSE_EDGE)
+  bankSearchBox:SetFontObject("GameFontNormal")
+  bankSearchBox:SetTextColor(0.92, 0.90, 0.84)
+  bankSearchBox:SetTextInsets(8, 8, 0, 0)
+  bankSearchBox:SetAutoFocus(false)
+  local bankSearchHint = bank:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  bankSearchHint:SetPoint("LEFT", bankSearchBox, "RIGHT", 8, 0)
+  bankSearchHint:SetText("Search the bank")
+  bankSearchHint:SetTextColor(0.70, 0.64, 0.55)
+  bankSearchBox:SetScript("OnTextChanged", function(self)
+    bankSearch = self:GetText() or ""
+    RefreshBankList()
+  end)
+  bankSearchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  bankSearchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+  -- Name list: pooled rows over a scroll child, on the About /
+  -- What's New scroll shape — the scrollbar shows whenever the
+  -- list scrolls and hides only when the whole bank fits.
+  local bankList = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
+  bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -36)
+  bankList:SetPoint("BOTTOMLEFT", bank, "BOTTOMLEFT", 4, 4)
+  bankList:SetWidth(196)
+  local bankListChild = CreateFrame("Frame", nil, bankList)
+  bankListChild:SetSize(172, 1)
+  bankList:SetScrollChild(bankListChild)
+  bankList:EnableMouseWheel(true)
+  bankList:SetScript("OnMouseWheel", function(self, delta)
+    local range = self:GetVerticalScrollRange() or 0
+    local new = (self:GetVerticalScroll() or 0) - (delta or 0) * 24
+    if new < 0 then new = 0 end
+    if new > range then new = range end
+    self:SetVerticalScroll(new)
+  end)
+  local bankEmpty = bankListChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  bankEmpty:SetPoint("TOPLEFT", bankListChild, "TOPLEFT", 4, 0)
+  bankEmpty:SetTextColor(0.70, 0.64, 0.55)
+  bankEmpty:SetText("Nothing banked matches.")
+  bankEmpty:Hide()
+  local bankRows = {}
+  local function BankRow(i)
+    local row = bankRows[i]
+    if row then return row end
+    row = CreateFrame("Button", nil, bankListChild)
+    row:SetSize(172, 18)
+    row:SetPoint("TOPLEFT", bankListChild, "TOPLEFT", 0, -((i - 1) * 18))
+    local fs = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetPoint("LEFT", row, "LEFT", 4, 0)
+    fs:SetJustifyH("LEFT")
+    fs:SetTextColor(0.92, 0.90, 0.84)
+    row.label = fs
+    local hi = row:CreateTexture()
+    hi:SetAllPoints(row)
+    hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+    row:SetHighlightTexture(hi)
+    -- Selection wears the tab pair (SOP §8): the gold
+    -- underline, (tabW-4)x2 at BOTTOM (0,2), and the active
+    -- label shade.
+    local underline = row:CreateTexture(nil, "OVERLAY")
+    underline:SetSize(168, 2)
+    underline:SetPoint("BOTTOM", row, "BOTTOM", 0, 2)
+    underline:SetColorTexture(1, 0.82, 0.35, 1)
+    underline:Hide()
+    row.underline = underline
+    row:SetScript("OnClick", function(self)
+      bankSelected = self.mobName
+      RefreshBankList()
+      RefreshBankFacts()
+    end)
+    bankRows[i] = row
+    return row
+  end
+
+  -- Fact pane: pooled descriptor rows over a scroll child,
+  -- same scroll shape as the list.
+  local bankFacts = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
+  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 216, -36)
+  bankFacts:SetPoint("BOTTOMRIGHT", bank, "BOTTOMRIGHT", -28, 4)
+  local bankFactsChild = CreateFrame("Frame", nil, bankFacts)
+  bankFactsChild:SetSize(268, 1)
+  bankFacts:SetScrollChild(bankFactsChild)
+  bankFacts:EnableMouseWheel(true)
+  bankFacts:SetScript("OnMouseWheel", function(self, delta)
+    local range = self:GetVerticalScrollRange() or 0
+    local new = (self:GetVerticalScroll() or 0) - (delta or 0) * 24
+    if new < 0 then new = 0 end
+    if new > range then new = range end
+    self:SetVerticalScroll(new)
+  end)
+  local bankFactHint = bankFactsChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  bankFactHint:SetPoint("TOPLEFT", bankFactsChild, "TOPLEFT", 4, 0)
+  bankFactHint:SetWidth(260)
+  bankFactHint:SetJustifyH("LEFT")
+  bankFactHint:SetTextColor(0.70, 0.64, 0.55)
+  bankFactHint:SetText("Pick a mob on the left to see what the bank knows about it.")
+  local bankFactRows = {}
+  local function BankFactRow(i)
+    local row = bankFactRows[i]
+    if row then return row end
+    row = CreateFrame("Frame", nil, bankFactsChild)
+    row:SetSize(268, 14)
+    local left = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    left:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    left:SetJustifyH("LEFT")
+    row.left = left
+    local right = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    right:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, 0)
+    right:SetJustifyH("RIGHT")
+    row.right = right
+    bankFactRows[i] = row
+    return row
+  end
+
+  RefreshBankFacts = function()
+    local rec = bankSelected and DB.mobs[bankSelected] or nil
+    for _, row in ipairs(bankFactRows) do row:Hide() end
+    if not rec then
+      bankFactHint:Show()
+      bankFactsChild:SetHeight((bankFactHint:GetStringHeight() or 0) + 4)
+      local bar = bankFacts.ScrollBar
+      if bar then bar:Hide() end
+      bankFacts:SetVerticalScroll(0)
+      return
+    end
+    bankFactHint:Hide()
+    local y = 0
+    for i, line in ipairs(BuildBankLines(rec)) do
+      local row = BankFactRow(i)
+      row:ClearAllPoints()
+      row:SetPoint("TOPLEFT", bankFactsChild, "TOPLEFT", 4, -y)
+      row.left:SetText(line.left)
+      row.left:SetTextColor(line.r or 1, line.g or 1, line.b or 1)
+      local h
+      if line.right ~= nil then
+        row.left:SetWidth(168)
+        row.right:Show()
+        row.right:SetWidth(96)
+        row.right:SetText(line.right)
+        row.right:SetTextColor(line.rr or 1, line.gg or 1, line.bb or 1)
+        h = math.max(row.left:GetStringHeight() or 0, row.right:GetStringHeight() or 0)
+      else
+        row.right:Hide()
+        row.left:SetWidth(260)
+        h = row.left:GetStringHeight() or 0
+      end
+      if h < 12 then h = 12 end
+      row:SetHeight(h)
+      row:Show()
+      y = y + h + 2
+    end
+    bankFactsChild:SetHeight(y + 4)
+    local bar = bankFacts.ScrollBar
+    if bar then
+      if (y + 4) <= bankFacts:GetHeight() then bar:Hide() else bar:Show() end
+    end
+    bankFacts:SetVerticalScroll(0)
+  end
+
+  RefreshBankList = function()
+    local names = {}
+    for name in pairs(DB.mobs) do names[#names + 1] = name end
+    table.sort(names)
+    local shown = 0
+    for _, name in ipairs(names) do
+      local match = true
+      if bankSearch ~= "" then
+        -- Plain substring, case-insensitive; the compare runs
+        -- protected — banked names are game strings, and a
+        -- string that passes issecretvalue can still throw on
+        -- comparison on this client (0.2.14's lesson).
+        local ok, found = pcall(function()
+          return string.find(string.lower(name), string.lower(bankSearch), 1, true) ~= nil
+        end)
+        match = ok and found or false
+      end
+      if match then
+        shown = shown + 1
+        local row = BankRow(shown)
+        row.mobName = name
+        row.label:SetText(name)
+        if name == bankSelected then
+          row.label:SetTextColor(1, 0.87, 0.60)
+          row.underline:Show()
+        else
+          row.label:SetTextColor(0.92, 0.90, 0.84)
+          row.underline:Hide()
+        end
+        row:Show()
+      end
+    end
+    for i = shown + 1, #bankRows do bankRows[i]:Hide() end
+    if shown == 0 then bankEmpty:Show() else bankEmpty:Hide() end
+    bankListChild:SetHeight(math.max(shown * 18, 20) + 4)
+    local bar = bankList.ScrollBar
+    if bar then
+      if (shown * 18 + 4) <= bankList:GetHeight() then bar:Hide() else bar:Show() end
+    end
+  end
+
+  bank:SetScript("OnShow", function()
+    -- Opening the tab lands the list at its top; a selection
+    -- that has left the bank (or none yet) falls to the first
+    -- banked name, so the pane opens on real facts.
+    if not bankSelected or not DB.mobs[bankSelected] then
+      local first = nil
+      for name in pairs(DB.mobs) do
+        if not first or name < first then first = name end
+      end
+      bankSelected = first
+    end
+    RefreshBankList()
+    RefreshBankFacts()
+    bankList:SetVerticalScroll(0)
+  end)
+  bank:Hide()
+  panel.bank = bank
+
   -- Footer (0.2.22, SOP §12; FINAL FORM 0.2.24, Thaxtin's ruling
   -- 2026-12-19 ~12:23): the credit plus the addon's own name and
   -- slash — nothing else. The other addons live on the About
@@ -2226,10 +2498,11 @@ local function CreatePanel()
   local optsTab = TabButton("Options", 16)
   local newsTab = TabButton("What's New", 126)
   local aboutTab = TabButton("About", 236)
+  local bankTab = TabButton("Bank", 346)
 
   local function ShowView(which)
-    opts:Hide() news:Hide() about:Hide()
-    for _, t in ipairs({ optsTab, newsTab, aboutTab }) do
+    opts:Hide() news:Hide() about:Hide() bank:Hide()
+    for _, t in ipairs({ optsTab, newsTab, aboutTab, bankTab }) do
       t.label:SetTextColor(0.70, 0.64, 0.55)
       t.underline:Hide()
     end
@@ -2237,6 +2510,8 @@ local function CreatePanel()
       news:Show() newsTab.label:SetTextColor(1, 0.87, 0.60) newsTab.underline:Show()
     elseif which == "about" then
       about:Show() aboutTab.label:SetTextColor(1, 0.87, 0.60) aboutTab.underline:Show()
+    elseif which == "bank" then
+      bank:Show() bankTab.label:SetTextColor(1, 0.87, 0.60) bankTab.underline:Show()
     else
       opts:Show() optsTab.label:SetTextColor(1, 0.87, 0.60) optsTab.underline:Show()
       RefreshStatement()
@@ -2247,6 +2522,7 @@ local function CreatePanel()
   optsTab:SetScript("OnClick", function() ShowView("options") end)
   newsTab:SetScript("OnClick", function() ShowView("news") end)
   aboutTab:SetScript("OnClick", function() ShowView("about") end)
+  bankTab:SetScript("OnClick", function() ShowView("bank") end)
   ShowView("options")
 
   panel:SetScript("OnShow", function()
@@ -2417,10 +2693,12 @@ local function CreateMinimapButton()
     PlaceButton()
   end)
   -- The minimap right-click menu (publish build, one-click rule,
-  -- 2026-12-19): the addon's own menu, mirroring the Titan menu's
-  -- entries — open the panel, and hide the button. The return path
-  -- is complete: /imob always opens the panel, and the panel's
-  -- "Show the minimap button" tick brings the button back.
+  -- 2026-12-19): the addon's own menu, holding the one entry —
+  -- open the panel. The hide entry it carried at first is REMOVED
+  -- (0.2.39, family ruling 2026-12-19): menus carry no hide entry
+  -- at all; the panel's "Show the minimap button" tick is the
+  -- ONLY hide, a deliberate act in a place that cannot itself
+  -- disappear. /imob always opens the panel.
   local minimapMenu = nil
   local function ToggleMinimapMenu()
     if not minimapMenu then
@@ -2430,15 +2708,6 @@ local function CreateMinimapButton()
         info.text = "Open the bank panel"
         info.notCheckable = true
         info.func = function() TogglePanel() end
-        UIDropDownMenu_AddButton(info)
-        info = UIDropDownMenu_CreateInfo()
-        info.text = "Hide minimap button"
-        info.notCheckable = true
-        info.func = function()
-          DB.settings.showMinimap = false
-          ApplyMinimapVisibility()
-          if panel and panel.minimapCheck then panel.minimapCheck:SetChecked(false) end
-        end
         UIDropDownMenu_AddButton(info)
       end)
     end
@@ -2455,8 +2724,8 @@ local function CreateMinimapButton()
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine("Left click: open the panel", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Right click: menu", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Drag to move the button.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Right click: menu", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
