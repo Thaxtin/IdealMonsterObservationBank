@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.50", "The tell-me tick moves down by the choices: on the sharing screen, the question about hearing in chat when your bank grows from sharing now sits just above the Share and Keep private buttons — the decision it belongs to — instead of up under the wording. The words, the buttons and the choice itself are unchanged." },
   { "0.2.49", "The sharing screen wears the family dress: its header carries the same crimson banner plate as the panel, with the spyglass still at its centre, its buttons are the family's own house kit, and the screen drags by its top like the panel does. Its wording is much shorter, too — what IMOB does, what sharing does, and whose choice it is, in three short lines. The choice itself works exactly as before." },
   { "0.2.48", "/imob popup: the first-run sharing screen opens again, any time — and it is live. Type /imob popup, and the choice is in front of you with the tell-me tick set the way you have it now; Share or Keep private takes effect on the spot, exactly as it did the first time. The panel ticks and /imob share still change it too." },
   { "0.2.47", "The defaults talk, settled. A fresh install now shows level range, and keeps the hunter-only lines — tameable and what it teaches, and what a tameable eats — off until you tick them on. The value line reads Average vendor value per kill, on the options tick and on the mob alike. And the first-run sharing screen asks the tell-me question right there, under the choice it belongs to. Your own settings are untouched — defaults only ever fill blanks, so only new banks start this way." },
@@ -2826,6 +2827,10 @@ end
 -- sharing does, and whose choice it is. Title, subtitle,
 -- tell-me tick, button labels and the tail line are
 -- untouched, and the choice works exactly as before.
+-- 0.2.50: the tell-me tick moves down by the choices —
+-- it anchors just above the button row, at the body
+-- text's left edge, grouped with the decision it
+-- qualifies instead of trailing the wording.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
@@ -2916,21 +2921,26 @@ local function ShowIntro(revisit)
   -- 2026-12-14 wording on his word): three beats only.
   -- The old fourth beat ("Collecting is always on — that
   -- is your own IMOB bank...") folds into the third beat
-  -- here, so its separate fontstring is gone and the
-  -- tell-me tick below anchors to the body itself.
+  -- here, so its separate fontstring is gone.
   body:SetText(
     "IMOB remembers the mobs you meet — what they cast, what they drop, where they live — and puts it on your tooltips before the next fight.\n\n" ..
     "Sharing swaps those deposits with your group and guild, so your bank grows much faster — you can know a mob before you've ever met it.\n\n" ..
     "IMOB collects mob facts only, never anything about you or your character. Collecting is always on. Sharing is your choice.")
 
   -- The tell-me tick rides the sharing choice (0.2.47,
-  -- defaults talk): asked here, under the choice it belongs
+  -- defaults talk): asked here, with the choice it belongs
   -- to, instead of leaving a new player to find it in the
   -- panel. Built like the panel's own checkboxes; starts
   -- unticked. Share applies it, Private leaves it off.
+  -- 0.2.50 (Thaxtin's live catch): the tick sits down by
+  -- the choices — anchored just above the button row
+  -- (the buttons stand at bottom 44 and are 24 high, so
+  -- their top edge is 68; the tick's foot at 76 leaves
+  -- an 8 gap above them), its left edge at 30, the body
+  -- text's own left edge.
   local tellCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
   tellCheck:SetSize(22, 22)
-  tellCheck:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -12)
+  tellCheck:SetPoint("BOTTOMLEFT", intro, "BOTTOMLEFT", 30, 76)
   local tellLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   tellLabel:SetPoint("LEFT", tellCheck, "RIGHT", 2, 0)
   tellLabel:SetText("Tell me in chat when my IMOB bank grows from sharing")

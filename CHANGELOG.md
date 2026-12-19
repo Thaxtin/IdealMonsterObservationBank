@@ -1,5 +1,18 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.50 — 2026-12-19
+
+The tick-by-the-choices build — on the sharing screen,
+the tell-me tick now sits with the sharing buttons:
+
+- The "Tell me in chat when my IMOB bank grows from
+  sharing" tick moves down to just above the Share /
+  Keep private buttons — grouped with the decision it
+  qualifies — instead of sitting up under the wording,
+  its left edge still lined up with the wording's.
+  Nothing else changes: the words, the buttons and
+  the choice itself all work exactly as they did.
+
 ## 0.2.49 — 2026-12-19
 
 The pop-up dress build — the sharing pop-up gets the
