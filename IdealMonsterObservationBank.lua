@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.32", "Beasts now show their family on the tooltip — Carrion Bird, Wolf, Raptor — a fact the bank has collected all along without ever showing it. And tameable is banked both ways now: when a hunter's Beast Lore has actually checked, the tooltip can say 'Not tameable' as plainly as 'Tameable', instead of leaving silence to guess at." },
   { "0.2.31", "The Fights line no longer tacks the game's class label onto the end ('Spellcaster · WARRIOR'). A beast is a beast, not a class — the label read as a second fighting style and meant nothing. The bank still notes the class; the tooltip just doesn't show it." },
   { "0.2.30", "The Titan button's right-click menu is now Titan's normal menu: our 'Open the bank panel' entry on top, then Titan's own standard choices — Show Icon, Show Label Text, Show Plugin Text, Display on Right Side, and Hide — exactly as Titan's own plugins offer them." },
   { "0.2.29", "The drops no longer stretch your tooltip sideways: they run downward now — a 'Drops seen:' line, then one line per drop with its count (and its percentage, once a mob has the loots to earn one). The loot-quality breakdown runs downward the same way." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
   { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
   { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
-  { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -490,8 +490,22 @@ local function ScanBeastLore(unit, rec)
     local line = _G["GameTooltipTextLeft" .. i]
     local text = line and line.GetText and line:GetText() or nil
     if type(text) == "string" then
-      if text:find("Tameable", 1, true) and not text:find("Not tameable", 1, true) then
-        if not rec.flags.tameable then rec.flags.tameable = true MarkDirty(rec) end
+      -- Tameable banks BOTH ways (0.2.32, Thaxtin's ruling): the
+      -- lore tooltip answers the question either way, so the bank
+      -- keeps the answer either way — before this, only the
+      -- positive banked and silence could not tell "checked, no"
+      -- from "never checked". The two are exclusive; latest lore
+      -- wins.
+      if text:find("Not tameable", 1, true) then
+        if not rec.flags.notTameable then
+          rec.flags.notTameable = true rec.flags.tameable = nil
+          MarkDirty(rec)
+        end
+      elseif text:find("Tameable", 1, true) then
+        if not rec.flags.tameable then
+          rec.flags.tameable = true rec.flags.notTameable = nil
+          MarkDirty(rec)
+        end
       end
       local diet = text:match("^Diet:%s*(.+)$") or text:match("Diet:%s*(.+)$")
       if diet and rec.diet ~= diet then rec.diet = diet MarkDirty(rec) end
@@ -1236,10 +1250,19 @@ local function AddBankLines(tooltip, unit)
     tooltip:AddLine("Gathered: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
   end
   if tt.beast and rec.ctype == "Beast" then
+    -- Family shows on every beast tooltip (0.2.32, Thaxtin's
+    -- direction): it is banked at plain sighting — no Beast Lore
+    -- needed — and was collected for the bank's whole life without
+    -- ever being displayed. A display gap, now closed.
+    if rec.family then
+      tooltip:AddDoubleLine("Family", rec.family, 0.9, 0.9, 0.9, 1, 1, 1)
+    end
     if rec.flags.tameable then
       local text = "Tameable"
       if rec.teaches then text = text .. " — teaches " .. rec.teaches end
       tooltip:AddLine(text, 0.8, 1, 0.8, true)
+    elseif rec.flags.notTameable then
+      tooltip:AddLine("Not tameable", 0.8, 1, 0.8, true)
     end
     if tt.diet and rec.diet then
       tooltip:AddLine("Eats: " .. rec.diet, 1, 1, 1, true)
@@ -1416,7 +1439,8 @@ local function SerializeRecord(rec)
   local flags = (f.runs and "R" or "") .. (f.help and "H" or "") ..
     (f.selfHeal and "S" or "") .. (f.enrage and "E" or "") ..
     (f.immStun and "i" or "") .. (f.immFear and "f" or "") ..
-    (f.skinnable and "k" or "") .. (f.tameable and "t" or "")
+    (f.skinnable and "k" or "") .. (f.tameable and "t" or "") ..
+    (f.notTameable and "n" or "")
   local fields = {
     CleanField(rec.name), tostring(rec.sight or 0), tostring(rec.kills or 0),
     tostring(rec.lvlMin or ""), tostring(rec.lvlMax or ""),
@@ -1461,6 +1485,7 @@ end
 local FLAGMAP = {
   R = "runs", H = "help", S = "selfHeal", E = "enrage",
   i = "immStun", f = "immFear", k = "skinnable", t = "tameable",
+  n = "notTameable",
 }
 
 local function MergeRecord(fields)
@@ -1510,6 +1535,12 @@ local function MergeRecord(fields)
     local key = FLAGMAP[flags:sub(i, i)]
     if key then rec.flags[key] = true end
   end
+  -- The tameable pair is exclusive (0.2.32): flags merge
+  -- additively, so an answer arriving by share must retire the
+  -- opposite answer banked earlier — the sender's lore state is
+  -- self-consistent and is the newer word.
+  if flags:find("n", 1, true) then rec.flags.tameable = nil end
+  if flags:find("t", 1, true) then rec.flags.notTameable = nil end
   if fields[18] ~= "" and not rec.diet then rec.diet = fields[18] end
   if fields[19] ~= "" and not rec.teaches then rec.teaches = fields[19] end
   -- Era fields (0.2.19, fields 20-37): merged only when present, so

@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.32
+Beast facts show what the game gives (Thaxtin's direction, 2026-12-19: content with hunter-only collection — Carol's hunter is the circle's source — but display should ride every tooltip the bank can answer). Two changes. (1) Family displays: rec.family has been banked at plain sighting since the project's early builds and shared as wire field 8, yet no tooltip line ever showed it; the beast block now opens with "Family: <name>". (2) Not-tameable banks as a fact: the Beast Lore scan kept only the positive, so silence could not tell "checked, no" from "never checked"; the scan now banks flags.notTameable from the lore tooltip's own line (the two tameable facts are exclusive, latest lore wins), the flag rides the wire as letter "n" with its FLAGMAP entry, and the tooltip answers "Not tameable" as plainly as "Tameable". Collection stays Beast-Lore-only for tameable/diet/teaches — shown, never guessed. The test log stays (test vehicle).
+
 ## 0.2.31
 The creature class leaves the tooltip (Thaxtin's ruling from live play, 2026-12-19: "why list class at all — non-humanoid mobs are beasts and not a class anyway"). The Fights line carried the game's class token as a rider ("Spellcaster · WARRIOR"), where it read as a second fighting style; for the beasts that make up most of the bank it is the game's default filing, not information. The class stays banked (the sighting read and wire field 35 are untouched — the suite pins both halves: no display append, banking intact); the rare/elite riders on the same line are the mob's classification, a different and useful fact, and stay. Scope ledger display note amended. The test log stays (test vehicle).
 
