@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.29", "The drops no longer stretch your tooltip sideways: they run downward now — a 'Drops seen:' line, then one line per drop with its count (and its percentage, once a mob has the loots to earn one). The loot-quality breakdown runs downward the same way." },
   { "0.2.28", "The tooltip's counts line can now tell your own kills from the bank's: beside the shared Killed total you'll see 'yours N' — counted only on your own client, never shared, never merged with anyone else's. It starts counting from this version; kills banked before it stay part of the shared total." },
   { "0.2.27", "The subtitle under the title is pinned to the banner itself now, instead of hanging off the title — it sits right under the title lettering, in the middle of the banner, and cannot drift down to the banner's edge again." },
   { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
   { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
-  { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1075,56 +1075,66 @@ local function AddBankLines(tooltip, unit)
     -- their own average line below; the old line listed them raw,
     -- wrapped into a paragraph blob, and set the whole tooltip's
     -- width. Most-seen first, at most four named, the rest counted.
-    -- One line, never wrapped.
+    -- (The one-line form this comment described was itself retired
+    -- in 0.2.29 for the downward list below — same width fault,
+    -- one remove further out.)
     local all = SortedKeysByCount(rec.drops)
     local items = {}
     for _, item in ipairs(all) do
       if not MoneyKeyCopper(item) then items[#items + 1] = item end
     end
     if #items > 0 then
-      local parts = {}
+      -- Downward list (0.2.29, Thaxtin's direction from his live
+      -- Dread Swoop tooltip): the 0.2.17 one-line comma list set
+      -- the whole tooltip's width — five named drops ran wider
+      -- than the game world behind it. A header line, then one
+      -- line per item: name left in its quality colour, count
+      -- (and era percentage past the gate) right. Same cap.
       local shown = math.min(#items, 4)
       local eraLoots = rec.loots or 0
+      tooltip:AddLine("Drops seen:", 0.8, 1, 0.8)
       for i = 1, shown do
         -- Long names trimmed (0.2.17, gallery study; MI2 cuts at
-        -- 35): four full-length names could still set the width.
+        -- 35): a single full-length name could still set the width.
         local itemName = items[i]
         if #itemName > 30 then itemName = itemName:sub(1, 27) .. "..." end
         -- Names wear their banked quality colour (0.2.19, row 8).
         local hex = rec.itemQuality and rec.itemQuality[items[i]]
           and QualityHex(rec.itemQuality[items[i]])
         if hex then itemName = "|cff" .. hex .. itemName .. "|r" end
-        local part = itemName .. " x" .. (rec.drops[items[i]] or 1)
+        local right = "x" .. (rec.drops[items[i]] or 1)
         -- Era percentage (0.2.19, row 4): presence over era loots,
         -- shown only once the era has a denominator worth naming.
         if eraLoots >= 10 and rec.pdrops and rec.pdrops[items[i]] then
           local pct = math.min(100, math.ceil(rec.pdrops[items[i]] / eraLoots * 100))
-          part = part .. " (" .. pct .. "%)"
+          right = right .. " (" .. pct .. "%)"
         end
-        parts[#parts + 1] = part
+        tooltip:AddDoubleLine(itemName, right, 0.9, 0.9, 0.9, 1, 1, 1)
       end
       if #items > shown then
-        parts[#parts + 1] = "+" .. (#items - shown) .. " more"
+        tooltip:AddLine("+" .. (#items - shown) .. " more", 0.8, 1, 0.8)
       end
-      tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8)
     end
     -- Quality overview (0.2.19, row 8): coloured per-quality slot
     -- counts with their share of era loots, gated like the drop
     -- percentages — a rate needs a denominator worth the name.
+    -- Downward from 0.2.29, same reason as the drops: the joined
+    -- one-liner was the next width bomb waiting past the gate.
     if (rec.loots or 0) >= 10 then
-      local qparts = {}
+      local qshown = false
       for q = 6, 1, -1 do
         local count = rec.quality and rec.quality[q] or 0
         if count > 0 then
+          if not qshown then
+            tooltip:AddLine("Loot quality:", 0.9, 0.9, 0.9)
+            qshown = true
+          end
           local pct = math.min(100, math.ceil(count / rec.loots * 100))
-          local text = count .. " " .. (QUALITY_NAMES[q] or "") .. " (" .. pct .. "%)"
+          local text = (QUALITY_NAMES[q] or "")
           local hex = QualityHex(q)
           if hex then text = "|cff" .. hex .. text .. "|r" end
-          qparts[#qparts + 1] = text
+          tooltip:AddDoubleLine(text, count .. " (" .. pct .. "%)", 0.9, 0.9, 0.9, 1, 1, 1)
         end
-      end
-      if #qparts > 0 then
-        tooltip:AddLine("Loot quality: " .. table.concat(qparts, " · "), 0.9, 0.9, 0.9)
       end
     end
     if (rec.clothLoots or 0) > 0 and (rec.loots or 0) > 0 then

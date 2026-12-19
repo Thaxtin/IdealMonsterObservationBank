@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.29
+Drops run downward (Thaxtin's direction from his live Dread Swoop tooltip, 2026-12-19: the one-line list "is making tooltip way too wide — needs to be a list downward"). The drops block is now a "Drops seen:" header plus one double line per item — quality-coloured name left, count right, with the era percentage riding the count past the 10-loot gate — capped at four named plus a "+N more" line, exactly the counts the one-liner carried. The loot-quality breakdown converts the same way in the same build (its joined one-liner was the next width bomb past the gate). This supersedes the 0.2.17 one-line form in scope ledger item 4. Recorded honestly: the percentage form was never one-per-line either — the percentages rode the same wide line, contrary to how this desk described them to Thaxtin earlier today; this build makes the description true. The test log stays (test vehicle).
+
 ## 0.2.28
 Own kills (Thaxtin's ask from live play, 2026-12-19: the tooltip's Killed count is the shared bank's, and he asked whether his own could be pulled — they couldn't; the data was never kept apart). A new per-record counter, ownKills, increments only in CreditKill on the local client. It is never serialised (the wire is unchanged, fields 1–37), never merged, and the suite pins its absence from both SerializeRecord and MergeRecord. The tooltip counts line gains a "· yours N" segment after the pooled Killed total, shown only when N > 0 so a fresh record never reads as broken. It counts from this build forward — earlier kills are blended into the pooled total for good, and the What's New entry says so plainly. Scope ledger item 2 amended (collection grows by a local-only fact). The test log stays (test vehicle).
 
