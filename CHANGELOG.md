@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.36
+One word trimmed (Thaxtin's call, 2026-12-19): the Titan tooltip's line now reads "Right-click: button options" — the hover is already on the Titan button, so naming Titan in it was redundant. The test log stays (test vehicle).
+
 ## 0.2.35
 The Titan button's tooltip gains its missing signpost: "Right-click: Titan button options" under the existing Click line (Thaxtin's check, 2026-12-19). The standard-block menu has been on the right-click since 0.2.30; the tooltip never said so — a player had no way to know it existed. The minimap button's tooltip needs no such line (its only click opens the panel; it already says "Click to open. Drag to move the button."). The test log stays (test vehicle).
 

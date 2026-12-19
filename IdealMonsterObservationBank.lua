@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.36", "The Titan tooltip's right-click line drops a word it never needed: 'Right-click: button options'. You're already hovering the button — it knows." },
   { "0.2.35", "The Titan button's tooltip now tells you about the right-click menu ('Right-click: Titan button options') — the menu has been there a few builds; the signpost hadn't." },
   { "0.2.34", "The counts line now ships on: a fresh install shows 'Seen · Killed · yours · Looted' at the foot of the tooltip with no setup at all. (If you had it off by choice, your setting is untouched — this changes the starting point for new players only.)" },
   { "0.2.33", "The Fights line is gone — everything fights, so it said nothing. In its place, a Kind line says what the mob actually is: 'Beast · Carrion Bird', 'Humanoid · Elite'. Whether it casts spells keeps its own line, the one that changes how you play. The family that arrived yesterday rides the Kind line now instead of standing alone." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
   { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
   { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
-  { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
 }
 
 -- One chat line on the first login after an update, once per
