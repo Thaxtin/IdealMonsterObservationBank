@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
   { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
   { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
   { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
-  { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1668,7 +1668,7 @@ local TT_BOXES = {
 local function CreatePanel()
   if panel then return panel end
   panel = CreateFrame("Frame", "IdealMonsterObservationBankPanel", UIParent, "BackdropTemplate")
-  panel:SetSize(560, 560)
+  panel:SetSize(560, 580)
   panel:SetPoint("CENTER")
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -1809,29 +1809,54 @@ local function CreatePanel()
   opts:SetPoint("BOTTOMRIGHT", -22, 40)
   panel.opts = opts
 
-  -- Bank statement header (settled): the addon's statement sits at
-  -- the very top of the options, in family crimson and gold — total
-  -- IMOB bank, this session, all time.
-  local stmtTitle = opts:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  stmtTitle:SetPoint("TOPLEFT", 2, 0)
-  stmtTitle:SetText("Your IMOB bank statement")
-  stmtTitle:SetTextColor(0.85, 0.25, 0.22)
-  local stmt1 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmt1:SetPoint("TOPLEFT", 2, -24)
-  stmt1:SetTextColor(0.92, 0.90, 0.84)
-  local stmt2 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmt2:SetPoint("TOPLEFT", 2, -42)
-  stmt2:SetTextColor(0.92, 0.90, 0.84)
-  local stmt3 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmt3:SetPoint("TOPLEFT", 2, -60)
-  stmt3:SetTextColor(0.92, 0.90, 0.84)
-  panel.stmt = { stmt1, stmt2, stmt3 }
+  -- Bank statement header (settled; presentation reframed
+  -- 0.2.23, Thaxtin's pick from the mock shown him 2026-12-19):
+  -- the statement sits at the very top of the options as a
+  -- FRAMED CARD — deep crimson face, the house gold hairline
+  -- edge, an IRS-style diamond heading in landmark-gold caps
+  -- with its rule, and the figures right-aligned in gold like a
+  -- real bank statement. The crimson that used to colour the
+  -- title now carries the card's face; the heading wears gold.
+  local stmtCard = CreateFrame("Frame", nil, opts, "BackdropTemplate")
+  stmtCard:SetPoint("TOPLEFT", 2, 0)
+  stmtCard:SetSize(512, 104)
+  HouseBackdrop(stmtCard, 0.26, 0.05, 0.04, HOUSE_EDGE)
+  local stmtDiamond = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmtDiamond:SetPoint("TOPLEFT", 12, -10)
+  stmtDiamond:SetText("◆")
+  stmtDiamond:SetTextColor(1, 0.83, 0)
+  local stmtTitle = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmtTitle:SetPoint("LEFT", stmtDiamond, "RIGHT", 6, 0)
+  stmtTitle:SetText("YOUR IMOB BANK STATEMENT")
+  stmtTitle:SetTextColor(1, 0.83, 0)
+  local stmtRule = stmtCard:CreateTexture(nil, "ARTWORK")
+  stmtRule:SetColorTexture(0.54, 0.43, 0.18, 1)
+  stmtRule:SetHeight(1)
+  stmtRule:SetPoint("LEFT", stmtTitle, "RIGHT", 10, 0)
+  stmtRule:SetPoint("RIGHT", stmtCard, "RIGHT", -12, 0)
+  local function StmtRow(y, label)
+    local lab = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    lab:SetPoint("TOPLEFT", 12, y)
+    lab:SetText(label)
+    lab:SetTextColor(0.92, 0.90, 0.84)
+    local val = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    val:SetPoint("TOPRIGHT", -12, y)
+    val:SetJustifyH("RIGHT")
+    val:SetTextColor(1, 0.83, 0)
+    return val
+  end
+  local stmtMobs = StmtRow(-36, "Mobs banked")
+  local stmtZones = StmtRow(-53, "Zones covered")
+  local stmtSession = StmtRow(-70, "This session")
+  local stmtAllTime = StmtRow(-87, "All time")
+  panel.stmt = { stmtMobs, stmtZones, stmtSession, stmtAllTime }
   RefreshStatement = function()
     if not panel or not panel.stmt then return end
     local mobs, zones = BankTotals()
-    panel.stmt[1]:SetText(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones))
-    panel.stmt[2]:SetText(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived))
-    panel.stmt[3]:SetText(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received))
+    panel.stmt[1]:SetText(tostring(mobs))
+    panel.stmt[2]:SetText(tostring(zones))
+    panel.stmt[3]:SetText(string.format("banked %d · received %d", sessionBanked, sessionReceived))
+    panel.stmt[4]:SetText(string.format("%d deposited · %d received", DB.stats.deposited, DB.stats.received))
   end
 
   local function Check(parent, x, y, label, get, set)
@@ -1853,13 +1878,13 @@ local function CreatePanel()
     return cb
   end
 
-  AddCheck(2, -92, "Share my deposits with group and guild",
+  AddCheck(2, -114, "Share my deposits with group and guild",
     function() return DB.settings.share end,
     function(v) DB.settings.share = v end)
-  AddCheck(2, -116, "Tell me in chat when my IMOB bank grows from sharing",
+  AddCheck(2, -138, "Tell me in chat when my IMOB bank grows from sharing",
     function() return DB.settings.shareChatLine end,
     function(v) DB.settings.shareChatLine = v end)
-  panel.minimapCheck = AddCheck(2, -140, "Show the minimap button",
+  panel.minimapCheck = AddCheck(2, -162, "Show the minimap button",
     function() return DB.settings.showMinimap end,
     function(v)
       DB.settings.showMinimap = v
@@ -1867,14 +1892,14 @@ local function CreatePanel()
     end)
 
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 2, -176)
+  ttHead:SetPoint("TOPLEFT", 2, -198)
   ttHead:SetText("What the mob tooltip shows:")
   ttHead:SetTextColor(1, 0.83, 0)
   for i, item in ipairs(TT_BOXES) do
     local key = item[1]
     local col = (i <= 9) and 2 or 268
     local row = (i <= 9) and (i - 1) or (i - 10)
-    AddCheck(col, -200 - row * 24, item[2],
+    AddCheck(col, -222 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
   end
