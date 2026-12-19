@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.27", "The subtitle under the title is pinned to the banner itself now, instead of hanging off the title — it sits right under the title lettering, in the middle of the banner, and cannot drift down to the banner's edge again." },
   { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
   { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
   { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
-  { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1780,8 +1780,20 @@ local function CreatePanel()
   -- short line, the addon's one-sentence identity, no "WoW
   -- Forever" prefix (a given for anyone running it). GameFont-
   -- NormalSmall in the label gold, under the title.
+  -- The subtitle is anchored to the PANEL, not the title
+  -- (0.2.27 — the third and final word on its position). Every
+  -- box-derived anchor failed live: Cinzel's line height at
+  -- 20pt runs ~1.7x its cap height, so the title's box carries
+  -- a deep band of empty leading under the glyphs, and a
+  -- subtitle hung off that box landed on the plate's bottom
+  -- edge in build after build (0.2.24 centre box, 0.2.25 SOP
+  -- anchor, 0.2.26 IOPEN's construction — IOPEN escapes it only
+  -- because its long name fits at ~14pt, where the box is
+  -- short). Pinned to the plate itself at -44, the line sits
+  -- ~3px under the title capitals at the settled 20pt fit and
+  -- cannot drift with the box again.
   local subtitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  subtitle:SetPoint("TOP", title, "BOTTOM", 0, -2)
+  subtitle:SetPoint("TOP", panel, "TOP", 0, -44)
   subtitle:SetText("The truth about mobs, learned from real play.")
   subtitle:SetTextColor(1, 0.87, 0.60)
   panel.subtitle = subtitle

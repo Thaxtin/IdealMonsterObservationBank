@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.27
+Fix-lane (Thaxtin's third flag on the subtitle, live on 0.2.26: "header line still too low"). The subtitle no longer hangs off the title at all — it is pinned to the panel at TOP (0, -44), ~3px under the title capitals at the settled 20pt fit. Root cause, finally measured out: Cinzel's line height at 20pt runs ~1.7× its cap height, so the title's box carries a deep band of empty leading under the glyphs, and EVERY box-derived subtitle anchor (centre box 0.2.24, SOP TOP anchor 0.2.25, IOPEN's construction 0.2.26) inherited that band and landed the line on the plate's bottom edge. IOPEN escapes it only because its long name fits at ~14pt, where the box is short. A plate-pinned anchor cannot drift with the box. The test log stays (test vehicle).
+
 ## 0.2.26
 The header matches IOPEN's (Thaxtin's direction from his side-by-side screenshot of 0.2.25 and IOPEN 0.3.13: "push it up more, look at IOPEN's header"). IOPEN's title construction was read at source: CENTRE anchor (0, -34), a fit loop that shrinks the font only, and NO explicit box height. IMOB now mirrors it exactly — the centre anchor returns and the SetHeight(size × 1.4) inflation is deleted. The corrected diagnosis: the subtitle's troubles were the tall box all along — with the centre anchor it pushed the subtitle onto the plate's pinstripe (0.2.24), and with 0.2.25's TOP anchor it still left the block sitting lower than IOPEN's. On the natural line height, the title + subtitle pair centres on the plate as one block. The test log stays (test vehicle).
 
