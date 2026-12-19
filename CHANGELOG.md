@@ -1,5 +1,23 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.42 — 2026-12-19
+
+The tab order build — Thaxtin's direction during his live
+step-through, built and pushed on the fix lane the same
+evening:
+
+- The Bank tab stands first to the left of the tab row:
+  Bank, Options, What's New, About. Same house-kit buttons,
+  same selection pair (gold underline + label shades), same
+  row position — only the order changes.
+- The panel opens on the Bank tab: the bank view is the
+  default view when the panel is first shown, its tab shown
+  selected on open. ShowView's bank branch refreshes the
+  statement figures, so the card at the top of the tab
+  reads fresh on open.
+- Nothing else changes: no page's insides move, no other
+  behaviour moves.
+
 ## 0.2.41 — 2026-12-19
 
 The statement move build — Thaxtin-settled, HQ-cleared with

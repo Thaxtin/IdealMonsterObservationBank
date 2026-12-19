@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.42", "The Bank tab comes first: it now stands at the left of the tab row, and the panel opens on it — your bank is the first thing you see, statement fresh at the top. Options, What's New and About follow in that order." },
   { "0.2.41", "The bank statement moves house: it now heads the Bank tab, above the search, the name list and the fact pane — the numbers on top of the bank they describe. Where it sat on the Options page, a GENERAL SETTINGS heading now stands over the sharing and button ticks." },
   { "0.2.40", "Two Bank tab fixes from live use: the fact pane steps right, clear of the name list's scrollbar, so its text no longer crowds the list; and the pane now follows the search — when the mob you were reading is filtered out, the pane moves to the first mob the search leaves standing instead of showing the old one." },
   { "0.2.39", "A Bank tab joins the panel: search your whole bank, pick any mob, and read its banked facts right there — the same lines its tooltip shows, drawn from the same source, so the two can never disagree. The tooltip's pale-green lines move to the family gold and cream, and the Kind line's Elite and Boss now wear gold while Rare wears silver. The minimap button's right-click menu holds only Open the bank panel — the panel's tick is the one place the button hides." },
@@ -2556,10 +2557,13 @@ local function CreatePanel()
     b.underline = underline
     return b
   end
-  local optsTab = TabButton("Options", 16)
-  local newsTab = TabButton("What's New", 126)
-  local aboutTab = TabButton("About", 236)
-  local bankTab = TabButton("Bank", 346)
+  -- Tab order (0.2.42, Thaxtin's direction during his live
+  -- step-through): Bank first to the left — the bank is the
+  -- addon's front door now — then Options, What's New, About.
+  local bankTab = TabButton("Bank", 16)
+  local optsTab = TabButton("Options", 126)
+  local newsTab = TabButton("What's New", 236)
+  local aboutTab = TabButton("About", 346)
 
   local function ShowView(which)
     opts:Hide() news:Hide() about:Hide() bank:Hide()
@@ -2585,7 +2589,11 @@ local function CreatePanel()
   newsTab:SetScript("OnClick", function() ShowView("news") end)
   aboutTab:SetScript("OnClick", function() ShowView("about") end)
   bankTab:SetScript("OnClick", function() ShowView("bank") end)
-  ShowView("options")
+  -- The panel opens on the Bank view (0.2.42): Bank is the
+  -- first tab and the default view; ShowView's bank branch
+  -- refreshes the statement figures, so the card reads fresh
+  -- on open.
+  ShowView("bank")
 
   panel:SetScript("OnShow", function()
     for _, cb in ipairs(panel.checks) do
