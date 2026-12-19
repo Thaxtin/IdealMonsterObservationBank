@@ -57,7 +57,7 @@ local NS = IdealMonsterObservationBankNS
 
 local TT_DEFAULTS = {
   casts = true,       -- casts spells (occurrence; names are secret here)
-  style = true,       -- combat style (caster is learnable; see 0.2.3)
+  kind = true,        -- what it is: type, family, classification (0.2.33)
   runs = true,        -- runs at low health
   help = true,        -- calls for help
   healEnrage = true,  -- heals itself (display only since 0.2.3)
@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.33", "The Fights line is gone — everything fights, so it said nothing. In its place, a Kind line says what the mob actually is: 'Beast · Carrion Bird', 'Humanoid · Elite'. Whether it casts spells keeps its own line, the one that changes how you play. The family that arrived yesterday rides the Kind line now instead of standing alone." },
   { "0.2.32", "Beasts now show their family on the tooltip — Carrion Bird, Wolf, Raptor — a fact the bank has collected all along without ever showing it. And tameable is banked both ways now: when a hunter's Beast Lore has actually checked, the tooltip can say 'Not tameable' as plainly as 'Tameable', instead of leaving silence to guess at." },
   { "0.2.31", "The Fights line no longer tacks the game's class label onto the end ('Spellcaster · WARRIOR'). A beast is a beast, not a class — the label read as a second fighting style and meant nothing. The bank still notes the class; the tooltip just doesn't show it." },
   { "0.2.30", "The Titan button's right-click menu is now Titan's normal menu: our 'Open the bank panel' entry on top, then Titan's own standard choices — Show Icon, Show Label Text, Show Plugin Text, Display on Right Side, and Hide — exactly as Titan's own plugins offer them." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
   { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
-  { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -259,20 +259,9 @@ local function BankTotals()
   return mobs, zc
 end
 
--- Combat style is banked as a set of observed styles and shown as
--- ONE label (settled): melee, ranged, spellcaster, or hybrid when a
--- mob mixes styles.
-local function StyleLabel(rec)
-  local m = rec.styles.melee and true or false
-  local r = rec.styles.ranged and true or false
-  local c = rec.styles.cast and true or false
-  local kinds = (m and 1 or 0) + (r and 1 or 0) + (c and 1 or 0)
-  if kinds == 0 then return nil end
-  if kinds > 1 then return "Hybrid" end
-  if c then return "Spellcaster" end
-  if r then return "Ranged" end
-  return "Melee"
-end
+-- (StyleLabel and the Fights line were retired in 0.2.33 — see
+-- the Kind line at the tooltip. The styles set still banks: its
+-- cast flag is what the "Casts spells" line reports.)
 
 local function SortedKeysByCount(t, limit)
   local keys = {}
@@ -662,7 +651,7 @@ end
 -- bar name all read secret for enemy casts, while own-side casts
 -- read plain. So IMOB banks THAT a mob casts, never WHAT: the
 -- event firing for a unit in our fight sets styles.cast, which is
--- what StyleLabel renders as Spellcaster. The named-casts table
+-- what the "Casts spells" line reports. The named-casts table
 -- and its tooltip line stay (a record could still arrive by
 -- sharing), they just have no local feeder. Collateral, stated
 -- plainly: the cast-name paths were also the last feeders for the
@@ -1055,23 +1044,20 @@ local function AddBankLines(tooltip, unit)
   if tt.mana and rec.mpMax then
     tooltip:AddDoubleLine("Mana", tostring(rec.mpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
-  if tt.style then
-    local label = StyleLabel(rec)
-    if label then
-      local detail = label
-      -- The creature class is NOT shown (0.2.31, Thaxtin's
-      -- ruling): the game's class token files most beasts as
-      -- WARRIOR, which reads as a second fighting style beside
-      -- the style label and means nothing — a beast is a beast,
-      -- not a class. It stays banked; it stops displaying. The
-      -- rare/elite riders below are a different fact (the mob's
-      -- classification) and stay.
-      if rec.class == "rare" then detail = detail .. " · Rare"
-      elseif rec.class == "elite" then detail = detail .. " · Elite"
-      elseif rec.class == "rareelite" then detail = detail .. " · Rare Elite"
-      elseif rec.class == "worldboss" then detail = detail .. " · Boss" end
-      tooltip:AddDoubleLine("Fights", detail, 0.9, 0.9, 0.9, 1, 1, 1)
-    end
+  if tt.kind and rec.ctype then
+    -- What it IS (0.2.33, Thaxtin's direction): the Fights line
+    -- retired — everything fights, so the label carried nothing;
+    -- the one reachable style (caster) already has its own line
+    -- below ("Casts spells"). In its place, the mob's kind: its
+    -- creature type, its family when one is banked (beasts), and
+    -- its classification riders — all facts banked at sighting.
+    local detail = rec.ctype
+    if rec.family then detail = detail .. " · " .. rec.family end
+    if rec.class == "rare" then detail = detail .. " · Rare"
+    elseif rec.class == "elite" then detail = detail .. " · Elite"
+    elseif rec.class == "rareelite" then detail = detail .. " · Rare Elite"
+    elseif rec.class == "worldboss" then detail = detail .. " · Boss" end
+    tooltip:AddDoubleLine("Kind", detail, 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.casts then
     local casts = SortedSetKeys(rec.casts, 6)
@@ -1250,13 +1236,8 @@ local function AddBankLines(tooltip, unit)
     tooltip:AddLine("Gathered: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
   end
   if tt.beast and rec.ctype == "Beast" then
-    -- Family shows on every beast tooltip (0.2.32, Thaxtin's
-    -- direction): it is banked at plain sighting — no Beast Lore
-    -- needed — and was collected for the bank's whole life without
-    -- ever being displayed. A display gap, now closed.
-    if rec.family then
-      tooltip:AddDoubleLine("Family", rec.family, 0.9, 0.9, 0.9, 1, 1, 1)
-    end
+    -- (Family rides the Kind line from 0.2.33; this block keeps
+    -- the lore-fed facts: tameable both ways, and diet.)
     if rec.flags.tameable then
       local text = "Tameable"
       if rec.teaches then text = text .. " — teaches " .. rec.teaches end
@@ -1704,7 +1685,7 @@ end
 
 local TT_BOXES = {
   { "casts", "Casts spells" },
-  { "style", "Combat style" },
+  { "kind", "What it is (kind and family)" },
   { "runs", "Runs at low health" },
   { "help", "Calls for help" },
   { "healEnrage", "Heals itself (when seen)" },
