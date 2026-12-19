@@ -33,7 +33,6 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.12"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -108,13 +107,19 @@ end
 -- Session counters (not saved): what this login has done.
 local sessionBanked, sessionReceived = 0, 0
 
+-- The .toc is the ONLY version source (Jason, 2026-12-19): there is
+-- no in-code version constant to bump alongside it — every displayed
+-- number reads from the .toc here, and if the read ever fails the
+-- displays show no number rather than a maintained copy that could
+-- drift. (This goes one step past the house rule's fallback
+-- allowance, at Jason's direct instruction.)
 local function GetVersion()
   local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then return v end
   end
-  return VERSION
+  return nil
 end
 
 -- ------------------------------------------------------------------
@@ -142,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
   { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
   { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
@@ -154,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
   { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
-  { "0.1.3", "The Titan Panel button answers a right-click now, with Titan's standard menu for the button — and the version shows in the Titan and minimap tooltips, like the rest of the family." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -162,6 +167,7 @@ local WHATS_NEW = {
 -- the fresh check runs BEFORE any default-setting writes).
 local function AnnounceUpdate()
   local version = GetVersion()
+  if not version then return end
   if DB.lastSeenVersion == version then return end
   local fresh = true
   for _ in pairs(DB) do fresh = false break end
@@ -1152,10 +1158,89 @@ local function CreatePanel()
   panel:SetClampedToScreen(true)
   tinsert(UISpecialFrames, "IdealMonsterObservationBankPanel")
 
+  -- Family panel adoption (0.2.13, HQ gate item — the miss was
+  -- caught live by Thaxtin on 0.2.11: the seal shipped only as the
+  -- .toc icon and the panel wore nothing family): the ghosted seal
+  -- watermark, the drawn banner plate and the Cinzel title, mirrored
+  -- from IDLE's shipped panel (the family's reference implementation,
+  -- as applied by IGUI 0.1.3). Watermark parameters are IDLE's exact
+  -- ones; the texture is IMOB's own shipped IdealSeal.tga, the same
+  -- file that is already its .toc IconTexture (IGUI's shape).
+  local watermark = panel:CreateTexture(nil, "ARTWORK")
+  watermark:SetSize(300, 300)
+  watermark:SetPoint("CENTER", 0, -20)
+  watermark:SetTexture("Interface\\AddOns\\IdealMonsterObservationBank\\IdealSeal")
+  watermark:SetVertexColor(1, 0.82, 0.35)
+  watermark:SetAlpha(0.14)
+  watermark:SetDrawLayer("ARTWORK", 7)
+  panel.watermark = watermark
+
+  -- Banner plate: IdealBanner.tga copied byte-for-byte from IDLE
+  -- (royal red, gold pinstripes, diamond medallions), shown through
+  -- IDLE's three texcoord slices — fixed 104px caps, stretching
+  -- centre — at IDLE's exact geometry.
+  local bannerPath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
+  local function BannerSlice(l, r)
+    local t = panel:CreateTexture(nil, "ARTWORK")
+    t:SetTexture(bannerPath)
+    t:SetTexCoord(l, r, 0, 1)
+    t:SetHeight(52)
+    return t
+  end
+  local bLeft = BannerSlice(0, 0.125)
+  bLeft:SetPoint("TOPLEFT", panel, "TOPLEFT", 20, -8)
+  bLeft:SetWidth(104)
+  local bRight = BannerSlice(0.875, 1)
+  bRight:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -20, -8)
+  bRight:SetWidth(104)
+  local bCenter = BannerSlice(0.125, 0.875)
+  bCenter:SetPoint("TOPLEFT", bLeft, "TOPRIGHT", 0, 0)
+  bCenter:SetPoint("TOPRIGHT", bRight, "TOPLEFT", 0, 0)
+  panel.bannerSlices = { left = bLeft, center = bCenter, right = bRight }
+
   local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -16)
-  title:SetText("Ideal Monster Observation Bank  v" .. GetVersion())
-  title:SetTextColor(0.83, 0.69, 0.22)
+  -- Cinzel title (IDLE's treatment, synced there from IRS): the font
+  -- ships in the addon folder (CinzelBold.ttf, SIL Open Font License
+  -- — see OFL-Cinzel.txt), copied byte-for-byte from IDLE, and
+  -- applies to the TITLE ONLY. Defensive, IDLE's pattern verbatim:
+  -- if the file ever fails to load, SetFont returns false and the
+  -- title falls back to the stock large font instead of going blank.
+  panel.titleCinzel = title:SetFont(
+    "Interface\\AddOns\\IdealMonsterObservationBank\\CinzelBold.ttf", 20, "")
+  if not panel.titleCinzel then
+    title:SetFontObject("GameFontNormalLarge")
+  end
+  local titleVersion = GetVersion()
+  title:SetText(titleVersion and ("Ideal Monster Observation Bank  v" .. titleVersion) or "Ideal Monster Observation Bank")
+  title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (IDLE/IRS)
+  -- Title centred on the banner plate (the plate spans -8..-60, so
+  -- its centre is -34 — the IGUI/IOPEN anchor) and FITTED to the
+  -- panel the IOPEN way (IGUI 0.1.5's live catch: a full-name title
+  -- at 20pt ran wider than its panel): measure the rendered string
+  -- and step the size down to a floor of 13 until it fits the plate
+  -- span with margin; re-fit on every show, because the creation-
+  -- pass measurement can read narrow and the version string changes
+  -- the length. Height is 1.4x the point size so the Cinzel
+  -- capitals are never flattened.
+  title:SetPoint("CENTER", panel, "TOP", 0, -34)
+  local TITLE_MAX_W = 560 - 40 - 16 -- plate span (20px margins) less a small margin (IOPEN's formula)
+  local TITLE_FLOOR = 13
+  local function FitTitle()
+    if not title then return end
+    local fontPath, fontSize, fontFlags = title:GetFont()
+    local size = fontSize or 20
+    while size > TITLE_FLOOR and title:GetStringWidth() > TITLE_MAX_W do
+      size = size - 1
+      if not (fontPath and title:SetFont(fontPath, size, fontFlags or "")) then
+        break
+      end
+    end
+    title:SetHeight(size * 1.4)
+    panel.titleSize = size
+  end
+  panel.title = title
+  panel.FitTitle = FitTitle
+  FitTitle()
 
   local close = CreateFrame("Button", nil, panel, "BackdropTemplate")
   close:SetSize(24, 24)
@@ -1170,7 +1255,7 @@ local function CreatePanel()
 
   -- Views
   local opts = CreateFrame("Frame", nil, panel)
-  opts:SetPoint("TOPLEFT", 22, -52)
+  opts:SetPoint("TOPLEFT", 22, -68)
   opts:SetPoint("BOTTOMRIGHT", -22, 40)
   panel.opts = opts
 
@@ -1246,7 +1331,7 @@ local function CreatePanel()
 
   -- What's New view (house rule 17)
   local news = CreateFrame("Frame", nil, panel)
-  news:SetPoint("TOPLEFT", 22, -52)
+  news:SetPoint("TOPLEFT", 22, -68)
   news:SetPoint("BOTTOMRIGHT", -22, 40)
   local newsText = news:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   newsText:SetPoint("TOPLEFT", 2, -2)
@@ -1267,7 +1352,7 @@ local function CreatePanel()
   -- shared lines on every Ideal addon; only the family section and
   -- this addon's own description/notes differ.
   local about = CreateFrame("Frame", nil, panel)
-  about:SetPoint("TOPLEFT", 22, -52)
+  about:SetPoint("TOPLEFT", 22, -68)
   about:SetPoint("BOTTOMRIGHT", -22, 40)
   local abText = about:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   abText:SetPoint("TOPLEFT", 2, -2)
@@ -1275,7 +1360,7 @@ local function CreatePanel()
   abText:SetJustifyH("LEFT")
   abText:SetTextColor(0.92, 0.90, 0.84)
   abText:SetText(
-    "|cffffd200Ideal Monster Observation Bank " .. GetVersion() .. "|r\n" ..
+    "|cffffd200Ideal Monster Observation Bank " .. (GetVersion() or "") .. "|r\n" ..
     "Author: Thaxtin\n\n" ..
     "Ideal Monster Observation Bank quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips. Everything is learned from real play in Forever, never copied from old data.\n\n" ..
     "MIT License — Copyright (c) 2026 Thaxtin\n\n" ..
@@ -1331,6 +1416,7 @@ local function CreatePanel()
     for _, cb in ipairs(panel.checks) do
       if cb.imobGet then cb:SetChecked(cb.imobGet()) end
     end
+    if panel.FitTitle then panel.FitTitle() end
     RefreshStatement()
     if PlaySound then pcall(PlaySound, 856) end
   end)
@@ -1502,7 +1588,7 @@ local function CreateMinimapButton()
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("IMOB v" .. GetVersion(), 1, 0.82, 0)
+    GameTooltip:SetText("IMOB v" .. (GetVersion() or ""), 1, 0.82, 0)
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
