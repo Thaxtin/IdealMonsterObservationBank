@@ -64,10 +64,13 @@ local TT_DEFAULTS = {
   enrage = true,      -- enrages (split from healEnrage in 0.2.4)
   immune = true,      -- immune to stun/fear (only when seen)
   health = true,      -- health
+  mana = true,        -- mana (0.2.19, capture audit row 17)
   drops = true,       -- best drops
+  value = true,       -- what a kill is worth (0.2.19, rows 6/7 + auction)
   skin = true,        -- skinnable
   beast = true,       -- tameable, and what it teaches
   levelRange = false, -- level range
+  xp = true,          -- XP per kill and kills to level (0.2.19, rows 10/11)
   zones = false,      -- all zones seen
   diet = false,       -- what a tameable eats
   counts = false,     -- sightings / kill counts
@@ -147,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
   { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
@@ -159,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
   { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
-  { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -216,6 +219,15 @@ local function GetRecord(name, create)
     if type(rec.styles) ~= "table" then rec.styles = {} end
     if type(rec.drops) ~= "table" then rec.drops = {} end
     if type(rec.skinDrops) ~= "table" then rec.skinDrops = {} end
+    -- Era tables (0.2.19): nil-tolerant numerics are read with
+    -- "or 0" at every use site; the tables default here.
+    if type(rec.pdrops) ~= "table" then rec.pdrops = {} end
+    if type(rec.pskin) ~= "table" then rec.pskin = {} end
+    if type(rec.gatherDrops) ~= "table" then rec.gatherDrops = {} end
+    if type(rec.quality) ~= "table" then rec.quality = {} end
+    if type(rec.itemQuality) ~= "table" then rec.itemQuality = {} end
+    if type(rec.pitemID) ~= "table" then rec.pitemID = {} end
+    if type(rec.loc) ~= "table" then rec.loc = {} end
     if type(rec.flags) ~= "table" then rec.flags = {} end
     if type(rec.sight) ~= "number" then rec.sight = 0 end
     if type(rec.kills) ~= "number" then rec.kills = 0 end
@@ -297,6 +309,7 @@ end
 -- ------------------------------------------------------------------
 local lastKillName, lastKillAt = nil, 0
 local lastSkinAt = 0        -- when the player's Skinning cast last ended
+local lastGatherSpell, lastGatherAt = nil, 0 -- Mining/Herbalism stamp (0.2.19)
 local lastPlayerCast = nil  -- player's in-flight cast name, polled (Skinning)
 local lastSightGUID, lastSightAt = nil, 0
 local combatTarget = nil    -- { name=..., guid=... } current fight target
@@ -412,6 +425,46 @@ local function RecordSighting(unit)
   if hp and hp > 0 and (not rec.hpMax or hp > rec.hpMax) then
     rec.hpMax = hp changed = true
   end
+  -- Mana max (0.2.19, capture audit row 17): the same plain-or-
+  -- secret discipline as health — banked only when it reads plain.
+  local mpRaw = nil
+  if UnitPowerMax then mpRaw = UnitPowerMax(unit, 0)
+  elseif UnitManaMax then mpRaw = UnitManaMax(unit) end
+  local mp = PlainNumber(mpRaw)
+  if mp and mp > 0 and (not rec.mpMax or mp > rec.mpMax) then
+    rec.mpMax = mp changed = true
+  end
+  -- Creature class (0.2.19, row 18): Warrior, Mage and kin — a
+  -- plain unit fact where not secret, banked like creature type.
+  local uclass = PlainString(UnitClassBase and UnitClassBase(unit) or nil)
+  if uclass and rec.uclass ~= uclass then rec.uclass = uclass changed = true end
+  -- Coordinates (0.2.19, row 22): a per-zone bounding box of the
+  -- PLAYER's position when the sighting banks — MI2 banks point
+  -- lists and displays the box centre; the box reaches the same
+  -- centre with bounded storage. Local only: never shared (the
+  -- wire carries no loc field — another player's map is not your
+  -- hunting ground fact).
+  if zone and C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+    local okPos, box = pcall(function()
+      local mapID = C_Map.GetBestMapForUnit("player")
+      if not mapID then return nil end
+      local pos = C_Map.GetPlayerMapPosition(mapID, "player")
+      if not pos or type(pos.x) ~= "number" or type(pos.y) ~= "number" then return nil end
+      return { m = mapID, x = pos.x, y = pos.y }
+    end)
+    if okPos and box then
+      local b = rec.loc[zone]
+      if not b then
+        rec.loc[zone] = { m = box.m, x1 = box.x, x2 = box.x, y1 = box.y, y2 = box.y }
+        changed = true
+      else
+        if box.x < b.x1 then b.x1 = box.x changed = true end
+        if box.x > b.x2 then b.x2 = box.x changed = true end
+        if box.y < b.y1 then b.y1 = box.y changed = true end
+        if box.y > b.y2 then b.y2 = box.y changed = true end
+      end
+    end
+  end
   if isNew then
     BumpDeposit(rec)
   elseif changed then
@@ -489,13 +542,29 @@ local killStamp = {}  -- mob name -> GetTime() of the kill already credited
 -- XP death line, PARTY_KILL, UNIT_DIED), so a 5-second stamp keeps
 -- them from double-counting (counts sit underneath the data; they
 -- must stay honest). Also feeds loot attribution (most recent kill).
-local function CreditKill(name)
+local function CreditKill(name, xp)
   local rec = GetRecord(name, false)
   if not rec then return end
   local now = GetTime and GetTime() or 0
   if killStamp[name] and (now - killStamp[name]) < 5 then return end
   killStamp[name] = now
   rec.kills = rec.kills + 1
+  -- First/last kill stamps (0.2.19, capture audit row 23): both
+  -- absolute (MI2 stores last-kill as a duration since first — a
+  -- quirk not copied). No tooltip line; bank data for the record.
+  local nowT = time and time() or 0
+  if nowT > 0 then
+    if not rec.firstKill then rec.firstKill = nowT end
+    rec.lastKill = nowT
+  end
+  -- XP per kill (0.2.19, row 10 — the settled exclusion reopened
+  -- by Thaxtin's ruling, 2026-12-19): the amount rides the same
+  -- XP line that credits the kill; banked as a RANGE, honest
+  -- across the name's levels and the line's imperfect aim.
+  if xp and xp > 0 then
+    if not rec.xpMin or xp < rec.xpMin then rec.xpMin = xp end
+    if not rec.xpMax or xp > rec.xpMax then rec.xpMax = xp end
+  end
   lastKillName, lastKillAt = name, now
   if combatTarget and combatTarget.name == name then combatTarget = nil end
   BumpDeposit(rec)
@@ -557,7 +626,9 @@ end
 -- PARTY_KILL / UNIT_DIED reports of the same kill.
 local function ParseXPDeathLine(msg)
   if type(msg) ~= "string" then return end
-  local name = msg:match("^(.-) dies, you gain")
+  local name, xp = msg:match("^(.-) dies, you gain (%d+)")
+  if name then CreditKill(name, tonumber(xp)) return end
+  name = msg:match("^(.-) dies, you gain")
   if name then CreditKill(name) end
 end
 
@@ -623,6 +694,12 @@ local function PollPlayerCast()
   elseif lastPlayerCast then
     if lastPlayerCast == "Skinning" then
       lastSkinAt = GetTime and GetTime() or 0
+    elseif lastPlayerCast == "Mining" or lastPlayerCast == "Herbalism" then
+      -- Gather separation (0.2.19, capture audit row 25): a mining
+      -- or herbalism cast ending just before a loot window means
+      -- the window is gather yield, not a drop — it used to bank
+      -- as ordinary drops, mislabelled.
+      lastGatherSpell, lastGatherAt = lastPlayerCast, GetTime and GetTime() or 0
     end
     lastPlayerCast = nil
   end
@@ -631,7 +708,27 @@ end
 -- Loot: items banked as drops of the mob most recently killed (or
 -- the current dead target). A loot window opened just after the
 -- player's own Skinning cast is skinning yield instead — the mob is
--- banked skinnable, and its items go to the skinning record.
+-- banked skinnable, and its items go to the skinning record. A
+-- window just after Mining/Herbalism is gather yield (0.2.19).
+--
+-- The era counters (0.2.19, the capture audit's migration design):
+-- from this build forward every resolved window counts — loots,
+-- empty loots, presence-per-loot drop counts, era copper, era
+-- vendor value — as MATCHED pairs, never blended with the pre-era
+-- bank and never seeded from kills. Percentages divide within the
+-- era only, and presence counting keeps them at 100 or under.
+-- Forward declaration (the PlainString pattern, 0.2.15): the money
+-- test is defined with the tooltip code further down, but the loot
+-- path above it needs it too.
+local MoneyKeyCopper
+local CLOTH = {
+  ["Linen Cloth"] = true, ["Wool Cloth"] = true, ["Silk Cloth"] = true,
+  ["Mageweave Cloth"] = true, ["Runecloth"] = true,
+  ["Netherweave Cloth"] = true, ["Frostweave Cloth"] = true,
+  ["Embersilk Cloth"] = true,
+}
+local lastLootName, lastLootKey = nil, nil
+
 local function OnLootOpened()
   local now = GetTime and GetTime() or 0
   local name = lastKillName
@@ -642,24 +739,88 @@ local function OnLootOpened()
   local rec = GetRecord(name, false)
   if not rec then return end
   local skinning = (now - lastSkinAt) < 6 and lastSkinAt > 0
+  local gathering = (not skinning) and lastGatherAt > 0 and (now - lastGatherAt) < 6
   local slots = (GetNumLootItems and GetNumLootItems()) or 0
-  local changed = false
+  -- Reopen guard: a corpse reopened re-fires this event and must
+  -- not count twice. The window's key is its first slot's source
+  -- GUID (MI2's proven route); a zero-slot window keys to the kill.
+  local windowKey = nil
+  if GetLootSourceInfo then
+    for i = 1, slots do
+      local ok, guid = pcall(GetLootSourceInfo, i)
+      if ok and type(guid) == "string" and guid ~= "" then windowKey = guid break end
+    end
+  end
+  if not windowKey then windowKey = "kill@" .. tostring(lastKillAt) end
+  if name == lastLootName and windowKey == lastLootKey then return end
+  lastLootName, lastLootKey = name, windowKey
+  -- Count the window BEFORE the slot loop, so empty windows —
+  -- invisible to the old code — register as loots too.
+  if skinning then
+    rec.skins = (rec.skins or 0) + 1
+  elseif not gathering then
+    rec.loots = (rec.loots or 0) + 1
+  end
+  local changed = true
+  local presence, sawMoney, clothSeen = {}, false, false
   for i = 1, slots do
     local link = GetLootSlotLink and GetLootSlotLink(i) or nil
-    local itemName = nil
+    local itemName, qty, quality = nil, nil, nil
     if link then itemName = link:match("%[(.-)%]") end
-    if not itemName and GetLootSlotInfo then
-      local _, n = GetLootSlotInfo(i)
-      itemName = n
+    if GetLootSlotInfo then
+      local _, n, q, _, qual = GetLootSlotInfo(i)
+      if not itemName then itemName = n end
+      qty, quality = q, qual
     end
     if type(itemName) == "string" and itemName ~= "" then
+      -- Quality (row 8): per slot, stored +1 on MI2's proven shape.
+      if type(quality) == "number" then
+        local q = quality + 1
+        rec.quality[q] = (rec.quality[q] or 0) + 1
+        if not rec.itemQuality[itemName] then rec.itemQuality[itemName] = q end
+      end
+      local copper = MoneyKeyCopper(itemName)
       if skinning then
         rec.flags.skinnable = true
         rec.skinDrops[itemName] = (rec.skinDrops[itemName] or 0) + 1
+        presence[itemName] = true
+      elseif gathering then
+        rec.gatherDrops[itemName] = (rec.gatherDrops[itemName] or 0) + 1
+      elseif copper then
+        sawMoney = true
+        rec.drops[itemName] = (rec.drops[itemName] or 0) + 1
+        rec.pcopper = (rec.pcopper or 0) + copper
       else
         rec.drops[itemName] = (rec.drops[itemName] or 0) + 1
+        presence[itemName] = true
+        if CLOTH[itemName] then clothSeen = true end
+        -- Vendor value (row 6): the item's sell price is a client
+        -- fact (C_Item.GetItemInfo, field 11); the item ID rides
+        -- the bank so auction lookups can find the item later.
+        if link then
+          local itemID = tonumber(link:match("item:(%d+)"))
+          if itemID then
+            if not rec.pitemID[itemName] then rec.pitemID[itemName] = itemID end
+            local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+            if getInfo then
+              local ok, _, _, _, _, _, _, _, _, _, _, sellPrice = pcall(getInfo, itemID)
+              if ok and type(sellPrice) == "number" and sellPrice > 0 then
+                rec.pitemValue = (rec.pitemValue or 0) + sellPrice * (qty or 1)
+              end
+            end
+          end
+        end
       end
-      changed = true
+    end
+  end
+  if skinning then
+    for item in pairs(presence) do rec.pskin[item] = (rec.pskin[item] or 0) + 1 end
+  elseif not gathering then
+    for item in pairs(presence) do rec.pdrops[item] = (rec.pdrops[item] or 0) + 1 end
+    if clothSeen then rec.clothLoots = (rec.clothLoots or 0) + 1 end
+    -- An empty loot banked nothing at all — no items, no money.
+    if not sawMoney and not next(presence) then
+      rec.emptyLoots = (rec.emptyLoots or 0) + 1
     end
   end
   if changed then MarkDirty(rec) end
@@ -710,7 +871,7 @@ end
 -- copper value, or nil for a real item. Whitespace-variant duplicate
 -- keys parse to the same copper, so they fold together wherever
 -- money is summed or filtered.
-local function MoneyKeyCopper(key)
+function MoneyKeyCopper(key)
   if type(key) ~= "string" then return nil end
   local g = tonumber(key:match("(%d+)%s*Gold")) or 0
   local s = tonumber(key:match("(%d+)%s*Silver")) or 0
@@ -719,6 +880,94 @@ local function MoneyKeyCopper(key)
   local rest = key:gsub("%d+%s*Gold", ""):gsub("%d+%s*Silver", ""):gsub("%d+%s*Copper", "")
   if not rest:match("^[%s\n]*$") then return nil end
   return (g * 10000) + (s * 100) + c
+end
+
+-- Copper as the family's short money text ("1g 4s", "22c").
+local function MoneyText(copper)
+  copper = math.floor(copper or 0)
+  local g = math.floor(copper / 10000)
+  local s = math.floor((copper % 10000) / 100)
+  local c = copper % 100
+  local bits = {}
+  if g > 0 then bits[#bits + 1] = g .. "g" end
+  if s > 0 then bits[#bits + 1] = s .. "s" end
+  if c > 0 or #bits == 0 then bits[#bits + 1] = c .. "c" end
+  return table.concat(bits, " ")
+end
+
+-- Auction prices (0.2.19, Thaxtin's terms): BORROWED at display
+-- time from whichever pricing addon the player runs — never
+-- banked, never shared, always labelled with the source. The four
+-- routes mirror IOPEN's studied provider shapes exactly (same
+-- preference order, same labels); every route is guarded and
+-- pcall-isolated, so a broken engine falls through silently.
+local function AuctionatorPrice(itemID)
+  local db = Auctionator and Auctionator.Database
+  if not (db and type(db.GetMeanPrice) == "function") then return nil end
+  local days = 21
+  local config = Auctionator.Config
+  if config and type(config.Get) == "function" and config.Options
+    and config.Options.AUCTION_MEAN_DAYS_LIMIT then
+    local ok, configured = pcall(config.Get, config.Options.AUCTION_MEAN_DAYS_LIMIT)
+    if ok and type(configured) == "number" and configured >= 1 then
+      days = math.floor(configured)
+    end
+  end
+  local ok, result = pcall(function() return db:GetMeanPrice(tostring(itemID), days) end)
+  if ok and type(result) == "number" and result > 0 then return result end
+  return nil
+end
+
+local function AuctionMasterPrice(itemID, itemLink)
+  local api = AuctionMaster and AuctionMaster.API
+  local fn = api and (api.GetUsualPrice or api.GetMarketPrice)
+  if type(fn) ~= "function" then return nil end
+  local ok, result = pcall(fn, itemLink or itemID)
+  if ok and type(result) == "number" and result > 0 then return result end
+  return nil
+end
+
+local function AuctioneerPrice(itemID, itemLink)
+  local api = AucAdvanced and AucAdvanced.API
+  if not api or type(api.GetMarketValue) ~= "function" then return nil end
+  local ok, result = pcall(api.GetMarketValue, itemLink or itemID)
+  if ok and type(result) == "number" and result > 0 then return result end
+  return nil
+end
+
+local function TSMPrice(itemID, itemLink)
+  if type(TSM_API) ~= "table" or type(TSM_API.GetCustomPriceValue) ~= "function" then return nil end
+  local itemString
+  if itemLink and type(TSM_API.ToItemString) == "function" then
+    local ok, converted = pcall(TSM_API.ToItemString, itemLink)
+    if ok and type(converted) == "string" then itemString = converted end
+  end
+  if not itemString then itemString = "i:" .. itemID end
+  local ok, result = pcall(TSM_API.GetCustomPriceValue, "DBMarket", itemString)
+  if ok and type(result) == "number" and result > 0 then return result end
+  return nil
+end
+
+local PRICE_PROVIDERS = {
+  { short = "Auctionator", get = AuctionatorPrice },
+  { short = "AuctionMaster", get = AuctionMasterPrice },
+  { short = "Auctioneer", get = AuctioneerPrice },
+  { short = "TSM", get = TSMPrice },
+}
+-- (No price cache and no per-item source mixing: the auction line
+-- prices every item through ONE provider — the first that yields
+-- a price — so the line's label names the source of every number
+-- in it.)
+
+-- Quality colours for drop names and the overview line: the banked
+-- quality is stored +1 (MI2's shape); ITEM_QUALITY_COLORS is
+-- 0-based, so the stored index steps down one.
+local QUALITY_NAMES = { "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+local function QualityHex(storedQ)
+  local col = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[storedQ - 1]
+  if not col then return nil end
+  return string.format("%02x%02x%02x",
+    math.floor((col.r or 1) * 255), math.floor((col.g or 1) * 255), math.floor((col.b or 1) * 255))
 end
 
 local function AddBankLines(tooltip, unit)
@@ -781,10 +1030,14 @@ local function AddBankLines(tooltip, unit)
   if tt.health and rec.hpMax then
     tooltip:AddDoubleLine("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
+  if tt.mana and rec.mpMax then
+    tooltip:AddDoubleLine("Mana", tostring(rec.mpMax), 0.9, 0.9, 0.9, 1, 1, 1)
+  end
   if tt.style then
     local label = StyleLabel(rec)
     if label then
       local detail = label
+      if rec.uclass then detail = detail .. " · " .. rec.uclass end
       if rec.class == "rare" then detail = detail .. " · Rare"
       elseif rec.class == "elite" then detail = detail .. " · Elite"
       elseif rec.class == "rareelite" then detail = detail .. " · Rare Elite"
@@ -823,28 +1076,71 @@ local function AddBankLines(tooltip, unit)
     if #items > 0 then
       local parts = {}
       local shown = math.min(#items, 4)
+      local eraLoots = rec.loots or 0
       for i = 1, shown do
         -- Long names trimmed (0.2.17, gallery study; MI2 cuts at
         -- 35): four full-length names could still set the width.
         local itemName = items[i]
         if #itemName > 30 then itemName = itemName:sub(1, 27) .. "..." end
-        parts[#parts + 1] = itemName .. " x" .. (rec.drops[items[i]] or 1)
+        -- Names wear their banked quality colour (0.2.19, row 8).
+        local hex = rec.itemQuality and rec.itemQuality[items[i]]
+          and QualityHex(rec.itemQuality[items[i]])
+        if hex then itemName = "|cff" .. hex .. itemName .. "|r" end
+        local part = itemName .. " x" .. (rec.drops[items[i]] or 1)
+        -- Era percentage (0.2.19, row 4): presence over era loots,
+        -- shown only once the era has a denominator worth naming.
+        if eraLoots >= 10 and rec.pdrops and rec.pdrops[items[i]] then
+          local pct = math.min(100, math.ceil(rec.pdrops[items[i]] / eraLoots * 100))
+          part = part .. " (" .. pct .. "%)"
+        end
+        parts[#parts + 1] = part
       end
       if #items > shown then
         parts[#parts + 1] = "+" .. (#items - shown) .. " more"
       end
       tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8)
     end
+    -- Quality overview (0.2.19, row 8): coloured per-quality slot
+    -- counts with their share of era loots, gated like the drop
+    -- percentages — a rate needs a denominator worth the name.
+    if (rec.loots or 0) >= 10 then
+      local qparts = {}
+      for q = 6, 1, -1 do
+        local count = rec.quality and rec.quality[q] or 0
+        if count > 0 then
+          local pct = math.min(100, math.ceil(count / rec.loots * 100))
+          local text = count .. " " .. (QUALITY_NAMES[q] or "") .. " (" .. pct .. "%)"
+          local hex = QualityHex(q)
+          if hex then text = "|cff" .. hex .. text .. "|r" end
+          qparts[#qparts + 1] = text
+        end
+      end
+      if #qparts > 0 then
+        tooltip:AddLine("Loot quality: " .. table.concat(qparts, " · "), 0.9, 0.9, 0.9)
+      end
+    end
+    if (rec.clothLoots or 0) > 0 and (rec.loots or 0) > 0 then
+      tooltip:AddLine(string.format("Cloth: %d of %d loots", rec.clothLoots, rec.loots), 0.8, 1, 0.8)
+    end
     -- Average coin (0.2.6, the one borrow from the MobInfo2 display
     -- study): money drops bank as coin strings ("1 Silver 60 Copper")
     -- keyed by count, so the average is computable from the bank
-    -- itself, via MoneyKeyCopper.
+    -- itself, via MoneyKeyCopper. From 0.2.19 the ERA average (era
+    -- copper over era loots — every loot in the denominator, money
+    -- or not) replaces the money-event average once the record has
+    -- era loots; the old figure overstated, as the capture audit
+    -- showed, and pre-era records keep it until their first
+    -- counted loot. Two eras, each matched, never blended.
     local coinTotal, coinLoots = 0, 0
-    for key, count in pairs(rec.drops) do
-      local copper = MoneyKeyCopper(key)
-      if copper then
-        coinTotal = coinTotal + copper * (count or 1)
-        coinLoots = coinLoots + (count or 1)
+    if (rec.loots or 0) > 0 then
+      coinTotal, coinLoots = rec.pcopper or 0, rec.loots
+    else
+      for key, count in pairs(rec.drops) do
+        local copper = MoneyKeyCopper(key)
+        if copper then
+          coinTotal = coinTotal + copper * (count or 1)
+          coinLoots = coinLoots + (count or 1)
+        end
       end
     end
     if coinLoots > 0 then
@@ -859,11 +1155,61 @@ local function AddBankLines(tooltip, unit)
       tooltip:AddDoubleLine("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
+  if tt.value and (rec.loots or 0) > 0 then
+    -- Mob value (0.2.19, rows 6/7): era coin average plus era
+    -- vendor-value average — what a kill is worth at the vendor,
+    -- from matched era pairs only.
+    local total = ((rec.pcopper or 0) + (rec.pitemValue or 0)) / rec.loots
+    if total > 0 then
+      tooltip:AddDoubleLine("Value (average)", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
+    end
+    -- Auction value (0.2.19): expected auction worth per loot,
+    -- priced LIVE from the player's own pricing addon and labelled
+    -- with it, over era presence counts. Every item is priced
+    -- through the one provider whose name the line carries. No
+    -- provider, no line — the vendor line above is the floor.
+    if (rec.loots or 0) >= 10 and rec.pdrops then
+      for _, provider in ipairs(PRICE_PROVIDERS) do
+        local sum, any = 0, false
+        for item, presence in pairs(rec.pdrops) do
+          local id = rec.pitemID and rec.pitemID[item] or nil
+          if id then
+            local price = provider.get(id, "item:" .. id)
+            if price then sum = sum + price * presence any = true end
+          end
+        end
+        if any and sum > 0 then
+          tooltip:AddDoubleLine("Auction (" .. provider.short .. ")",
+            MoneyText(sum / rec.loots), 0.9, 0.9, 0.9, 1, 1, 1)
+          break
+        end
+      end
+    end
+  end
   if tt.skin and rec.flags.skinnable then
     local skins = SortedKeysByCount(rec.skinDrops, 2)
     local text = "Yes"
-    if #skins > 0 then text = "Yes — " .. table.concat(skins, ", ") end
+    if #skins > 0 then
+      local parts = {}
+      for _, item in ipairs(skins) do
+        local part = item
+        if (rec.skins or 0) >= 10 and rec.pskin and rec.pskin[item] then
+          part = part .. " (" .. math.min(100,
+            math.ceil(rec.pskin[item] / rec.skins * 100)) .. "%)"
+        end
+        parts[#parts + 1] = part
+      end
+      text = "Yes — " .. table.concat(parts, ", ")
+    end
     tooltip:AddLine("Skinnable: " .. text, 0.8, 1, 0.8, true)
+  end
+  if tt.skin and rec.gatherDrops and next(rec.gatherDrops) then
+    local gathered = SortedKeysByCount(rec.gatherDrops, 3)
+    local parts = {}
+    for _, item in ipairs(gathered) do
+      parts[#parts + 1] = item .. " x" .. (rec.gatherDrops[item] or 1)
+    end
+    tooltip:AddLine("Gathered: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
   end
   if tt.beast and rec.ctype == "Beast" then
     if rec.flags.tameable then
@@ -880,6 +1226,22 @@ local function AddBankLines(tooltip, unit)
       or (rec.lvlMin .. "-" .. (rec.lvlMax or rec.lvlMin))
     tooltip:AddDoubleLine("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
   end
+  if tt.xp and rec.xpMin then
+    local range = rec.xpMin == rec.xpMax and tostring(rec.xpMin)
+      or (rec.xpMin .. "-" .. (rec.xpMax or rec.xpMin))
+    tooltip:AddDoubleLine("XP", range, 0.9, 0.9, 0.9, 1, 1, 1)
+    -- Kills to level (0.2.19, row 11): from the best XP seen for
+    -- the name against the player's live XP; hidden at max level.
+    if rec.xpMax and UnitXP and UnitXPMax then
+      local cur, max = UnitXP("player"), UnitXPMax("player")
+      if cur and max and max > 0 and cur < max and rec.xpMax > 0 then
+        local n = math.ceil((max - cur - rec.xpMax) / rec.xpMax) + 1
+        if n > 0 then
+          tooltip:AddDoubleLine("# to level", tostring(n), 0.9, 0.9, 0.9, 1, 1, 1)
+        end
+      end
+    end
+  end
   if tt.zones then
     -- Two zones named, the rest counted (0.2.17, gallery study):
     -- zone names are the widest value this block renders, and the
@@ -887,13 +1249,27 @@ local function AddBankLines(tooltip, unit)
     local zones = SortedSetKeys(rec.zones)
     if #zones > 0 then
       local text = zones[1]
+      -- The first zone carries its coordinate centre (0.2.19,
+      -- row 22): where in the zone this mob is actually found.
+      local box = rec.loc and rec.loc[zones[1]]
+      if box then
+        text = text .. string.format(" (%.0f/%.0f)",
+          (box.x1 + box.x2) / 2 * 100, (box.y1 + box.y2) / 2 * 100)
+      end
       if zones[2] then text = text .. ", " .. zones[2] end
       if #zones > 2 then text = text .. ", +" .. (#zones - 2) .. " more" end
       tooltip:AddDoubleLine("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
   if tt.counts then
-    tooltip:AddLine(string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0), 0.6, 0.6, 0.6)
+    local countsText = string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0)
+    if (rec.loots or 0) > 0 then
+      countsText = countsText .. string.format(" · Looted %d", rec.loots)
+      if (rec.emptyLoots or 0) > 0 then
+        countsText = countsText .. string.format(" (%d empty)", rec.emptyLoots)
+      end
+    end
+    tooltip:AddLine(countsText, 0.6, 0.6, 0.6)
   end
   tooltip:Show()
 end
@@ -972,6 +1348,28 @@ local function CleanField(s)
   return (s:gsub("[\t\n\r]", " "))
 end
 
+-- "name=count;name=count" for a count table, most-counted first.
+local function PairField(t, limit)
+  local out, n = {}, 0
+  if type(t) ~= "table" then return "" end
+  for _, item in ipairs(SortedKeysByCount(t, limit)) do
+    n = n + 1
+    out[n] = item .. "=" .. (t[item] or 1)
+  end
+  return table.concat(out, ";")
+end
+
+-- The quality counts, keyed by quality index: "1=12;2=30".
+local function QualityField(t)
+  if type(t) ~= "table" then return "" end
+  local keys = {}
+  for q in pairs(t) do keys[#keys + 1] = q end
+  table.sort(keys)
+  local out = {}
+  for i, q in ipairs(keys) do out[i] = q .. "=" .. (t[q] or 0) end
+  return table.concat(out, ";")
+end
+
 local function SerializeRecord(rec)
   local zones = table.concat(SortedSetKeys(rec.zones), ",")
   local casts = table.concat(SortedSetKeys(rec.casts, 12), ",")
@@ -1003,6 +1401,21 @@ local function SerializeRecord(rec)
     tostring(rec.dmgMin or ""), tostring(rec.dmgMax or ""),
     CleanField(table.concat(drops, ";")), CleanField(table.concat(skins, ";")),
     flags, CleanField(rec.diet or ""), CleanField(rec.teaches or ""),
+    -- Era fields (0.2.19, fields 20-37): APPENDED, never inserted —
+    -- every existing position stays stable, an old receiver ignores
+    -- the tail, and a new receiver treats a 19-field message as
+    -- era-absent. Era numerators and denominators always travel
+    -- together. Coordinates (rec.loc) are NOT here: local only.
+    tostring(rec.loots or 0), tostring(rec.emptyLoots or 0),
+    CleanField(PairField(rec.pdrops, 8)), tostring(rec.pcopper or 0),
+    tostring(rec.skins or 0), CleanField(PairField(rec.pskin, 4)),
+    tostring(rec.pitemValue or 0),
+    tostring(rec.xpMin or ""), tostring(rec.xpMax or ""),
+    CleanField(QualityField(rec.quality)), CleanField(PairField(rec.itemQuality, 8)),
+    tostring(rec.clothLoots or 0),
+    tostring(rec.firstKill or ""), tostring(rec.lastKill or ""),
+    tostring(rec.mpMax or ""), CleanField(rec.uclass or ""),
+    CleanField(PairField(rec.gatherDrops, 4)), CleanField(PairField(rec.pitemID, 8)),
   }
   return "R\t" .. table.concat(fields, "\t")
 end
@@ -1072,6 +1485,50 @@ local function MergeRecord(fields)
   end
   if fields[18] ~= "" and not rec.diet then rec.diet = fields[18] end
   if fields[19] ~= "" and not rec.teaches then rec.teaches = fields[19] end
+  -- Era fields (0.2.19, fields 20-37): merged only when present, so
+  -- a legacy 19-field message merges legacy facts only, and an era
+  -- numerator never lands without its denominator beside it.
+  if fields[20] then
+    rec.loots = (rec.loots or 0) + (tonumber(fields[20]) or 0)
+    rec.emptyLoots = (rec.emptyLoots or 0) + (tonumber(fields[21]) or 0)
+    for _, pair in ipairs(Split(fields[22] or "", ";")) do
+      local item, count = pair:match("^(.*)=(%d+)$")
+      if item and item ~= "" then rec.pdrops[item] = (rec.pdrops[item] or 0) + (tonumber(count) or 1) end
+    end
+    rec.pcopper = (rec.pcopper or 0) + (tonumber(fields[23]) or 0)
+    rec.skins = (rec.skins or 0) + (tonumber(fields[24]) or 0)
+    for _, pair in ipairs(Split(fields[25] or "", ";")) do
+      local item, count = pair:match("^(.*)=(%d+)$")
+      if item and item ~= "" then rec.pskin[item] = (rec.pskin[item] or 0) + (tonumber(count) or 1) end
+    end
+    rec.pitemValue = (rec.pitemValue or 0) + (tonumber(fields[26]) or 0)
+    local xlo, xhi = tonumber(fields[27]), tonumber(fields[28])
+    if xlo and (not rec.xpMin or xlo < rec.xpMin) then rec.xpMin = xlo end
+    if xhi and (not rec.xpMax or xhi > rec.xpMax) then rec.xpMax = xhi end
+    for _, pair in ipairs(Split(fields[29] or "", ";")) do
+      local q, count = pair:match("^(%d+)=(%d+)$")
+      if q then local qn = tonumber(q) rec.quality[qn] = (rec.quality[qn] or 0) + (tonumber(count) or 0) end
+    end
+    for _, pair in ipairs(Split(fields[30] or "", ";")) do
+      local item, q = pair:match("^(.*)=(%d+)$")
+      if item and item ~= "" and not rec.itemQuality[item] then rec.itemQuality[item] = tonumber(q) end
+    end
+    rec.clothLoots = (rec.clothLoots or 0) + (tonumber(fields[31]) or 0)
+    local fk, lk = tonumber(fields[32]), tonumber(fields[33])
+    if fk and (not rec.firstKill or fk < rec.firstKill) then rec.firstKill = fk end
+    if lk and (not rec.lastKill or lk > rec.lastKill) then rec.lastKill = lk end
+    local mp = tonumber(fields[34])
+    if mp and (not rec.mpMax or mp > rec.mpMax) then rec.mpMax = mp end
+    if fields[35] and fields[35] ~= "" and not rec.uclass then rec.uclass = fields[35] end
+    for _, pair in ipairs(Split(fields[36] or "", ";")) do
+      local item, count = pair:match("^(.*)=(%d+)$")
+      if item and item ~= "" then rec.gatherDrops[item] = (rec.gatherDrops[item] or 0) + (tonumber(count) or 1) end
+    end
+    for _, pair in ipairs(Split(fields[37] or "", ";")) do
+      local item, id = pair:match("^(.*)=(%d+)$")
+      if item and item ~= "" and not rec.pitemID[item] then rec.pitemID[item] = tonumber(id) end
+    end
+  end
   local after = (rec.sight or 0) + (rec.kills or 0)
   return after > before
 end
@@ -1192,10 +1649,13 @@ local TT_BOXES = {
   { "enrage", "Enrages" },
   { "immune", "Immune to stun or fear (when seen)" },
   { "health", "Health" },
+  { "mana", "Mana" },
   { "drops", "Best drops" },
+  { "value", "What a kill is worth" },
   { "skin", "Skinnable" },
   { "beast", "Tameable, and what it teaches" },
   { "levelRange", "Level range" },
+  { "xp", "XP per kill" },
   { "zones", "All zones seen" },
   { "diet", "What a tameable eats" },
   { "counts", "Sightings and kill counts" },
@@ -1392,8 +1852,8 @@ local function CreatePanel()
   ttHead:SetTextColor(1, 0.82, 0)
   for i, item in ipairs(TT_BOXES) do
     local key = item[1]
-    local col = (i <= 8) and 2 or 268
-    local row = (i <= 8) and (i - 1) or (i - 9)
+    local col = (i <= 9) and 2 or 268
+    local row = (i <= 9) and (i - 1) or (i - 10)
     AddCheck(col, -200 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
