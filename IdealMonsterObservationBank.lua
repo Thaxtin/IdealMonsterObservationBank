@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.41", "The bank statement moves house: it now heads the Bank tab, above the search, the name list and the fact pane — the numbers on top of the bank they describe. Where it sat on the Options page, a GENERAL SETTINGS heading now stands over the sharing and button ticks." },
   { "0.2.40", "Two Bank tab fixes from live use: the fact pane steps right, clear of the name list's scrollbar, so its text no longer crowds the list; and the pane now follows the search — when the mob you were reading is filtered out, the pane moves to the first mob the search leaves standing instead of showing the old one." },
   { "0.2.39", "A Bank tab joins the panel: search your whole bank, pick any mob, and read its banked facts right there — the same lines its tooltip shows, drawn from the same source, so the two can never disagree. The tooltip's pale-green lines move to the family gold and cream, and the Kind line's Elite and Boss now wear gold while Rare wears silver. The minimap button's right-click menu holds only Open the bank panel — the panel's tick is the one place the button hides." },
   { "0.2.38", "Sharing hardened. The biggest bank records now travel in parts, so a rich record is no longer lost on the swap; numbers arriving from other players are checked before they join your bank; and swaps are accepted on group and guild channels only. IMOB's tooltip lines also stay off protected tooltips now." },
@@ -1990,61 +1991,28 @@ local function CreatePanel()
   opts:SetPoint("BOTTOMRIGHT", -22, 40)
   panel.opts = opts
 
-  -- Bank statement header (settled; presentation reframed
-  -- 0.2.23, Thaxtin's pick from the mock shown him 2026-12-19):
-  -- the statement sits at the very top of the options as a
-  -- FRAMED CARD — deep crimson face, the house gold hairline
-  -- edge, an IRS-style diamond heading in landmark-gold caps
-  -- with its rule, and the figures right-aligned in gold like a
-  -- real bank statement. The crimson that used to colour the
-  -- title now carries the card's face; the heading wears gold.
-  local stmtCard = CreateFrame("Frame", nil, opts, "BackdropTemplate")
-  stmtCard:SetPoint("TOPLEFT", 2, 0)
-  stmtCard:SetSize(512, 104)
-  HouseBackdrop(stmtCard, 0.26, 0.05, 0.04, HOUSE_EDGE)
-  -- The diamond is a TEXTURE — a square rotated 45°, IRS's
-  -- MakeSectionHeader construction read at source. The diamond
-  -- GLYPH is NOT in this client's fonts: 0.2.23 shipped it as a
-  -- fontstring and Thaxtin's live screenshot showed the missing-
-  -- glyph square (his catch, 2026-12-19). Never a glyph again.
-  local stmtDiamond = stmtCard:CreateTexture(nil, "ARTWORK")
-  stmtDiamond:SetSize(7, 7)
-  stmtDiamond:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 12, -13)
-  stmtDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
-  stmtDiamond:SetRotation(math.pi / 4)
-  local stmtTitle = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmtTitle:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 25, -10)
-  stmtTitle:SetText("YOUR IMOB BANK STATEMENT")
-  stmtTitle:SetTextColor(1, 0.83, 0)
-  local stmtRule = stmtCard:CreateTexture(nil, "ARTWORK")
-  stmtRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
-  stmtRule:SetHeight(1)
-  stmtRule:SetPoint("LEFT", stmtTitle, "RIGHT", 10, 0)
-  stmtRule:SetPoint("RIGHT", stmtCard, "RIGHT", -12, 0)
-  local function StmtRow(y, label)
-    local lab = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lab:SetPoint("TOPLEFT", 12, y)
-    lab:SetText(label)
-    lab:SetTextColor(0.92, 0.90, 0.84)
-    local val = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    val:SetPoint("TOPRIGHT", -12, y)
-    val:SetJustifyH("RIGHT")
-    val:SetTextColor(1, 0.83, 0)
-    return val
-  end
-  local stmtMobs = StmtRow(-36, "Mobs banked")
-  local stmtZones = StmtRow(-53, "Zones covered")
-  local stmtSession = StmtRow(-70, "This session")
-  local stmtAllTime = StmtRow(-87, "All time")
-  panel.stmt = { stmtMobs, stmtZones, stmtSession, stmtAllTime }
-  RefreshStatement = function()
-    if not panel or not panel.stmt then return end
-    local mobs, zones = BankTotals()
-    panel.stmt[1]:SetText(tostring(mobs))
-    panel.stmt[2]:SetText(tostring(zones))
-    panel.stmt[3]:SetText(string.format("banked %d · received %d", sessionBanked, sessionReceived))
-    panel.stmt[4]:SetText(string.format("%d deposited · %d received", DB.stats.deposited, DB.stats.received))
-  end
+  -- Category heading over the behaviour ticks (0.2.41,
+  -- Thaxtin's wording, settled 2026-12-19): the bank statement
+  -- card moved to the top of the Bank tab, and this separator
+  -- took its place on Options. Built EXACTLY like the WHAT THE
+  -- MOB TOOLTIP SHOWS separator below — rotated-square diamond
+  -- TEXTURE (never the glyph, which is not in this client's
+  -- fonts), caps heading in landmark gold, hairline rule
+  -- running right at 0.35 alpha.
+  local gsDiamond = opts:CreateTexture(nil, "ARTWORK")
+  gsDiamond:SetSize(7, 7)
+  gsDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -5)
+  gsDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+  gsDiamond:SetRotation(math.pi / 4)
+  local gsHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  gsHead:SetPoint("TOPLEFT", 17, 0)
+  gsHead:SetText("GENERAL SETTINGS")
+  gsHead:SetTextColor(1, 0.83, 0)
+  local gsRule = opts:CreateTexture(nil, "ARTWORK")
+  gsRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
+  gsRule:SetHeight(1)
+  gsRule:SetPoint("LEFT", gsHead, "RIGHT", 10, 0)
+  gsRule:SetPoint("RIGHT", opts, "RIGHT", -4, 0)
 
   local function Check(parent, x, y, label, get, set)
     local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
@@ -2065,13 +2033,13 @@ local function CreatePanel()
     return cb
   end
 
-  AddCheck(2, -114, "Share my deposits with group and guild",
+  AddCheck(2, -24, "Share my deposits with group and guild",
     function() return DB.settings.share end,
     function(v) DB.settings.share = v end)
-  AddCheck(2, -138, "Tell me in chat when my IMOB bank grows from sharing",
+  AddCheck(2, -48, "Tell me in chat when my IMOB bank grows from sharing",
     function() return DB.settings.shareChatLine end,
     function(v) DB.settings.shareChatLine = v end)
-  panel.minimapCheck = AddCheck(2, -162, "Show the minimap button",
+  panel.minimapCheck = AddCheck(2, -72, "Show the minimap button",
     function() return DB.settings.showMinimap end,
     function(v)
       DB.settings.showMinimap = v
@@ -2084,11 +2052,11 @@ local function CreatePanel()
   -- running right at 0.35 alpha.
   local ttDiamond = opts:CreateTexture(nil, "ARTWORK")
   ttDiamond:SetSize(7, 7)
-  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -203)
+  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -113)
   ttDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
   ttDiamond:SetRotation(math.pi / 4)
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 17, -198)
+  ttHead:SetPoint("TOPLEFT", 17, -108)
   ttHead:SetText("WHAT THE MOB TOOLTIP SHOWS")
   ttHead:SetTextColor(1, 0.83, 0)
   local ttRule = opts:CreateTexture(nil, "ARTWORK")
@@ -2100,7 +2068,7 @@ local function CreatePanel()
     local key = item[1]
     local col = (i <= 9) and 2 or 268
     local row = (i <= 9) and (i - 1) or (i - 10)
-    AddCheck(col, -222 - row * 24, item[2],
+    AddCheck(col, -132 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
   end
@@ -2213,8 +2181,9 @@ local function CreatePanel()
   panel.about = about
 
   -- Bank view (0.2.39, HQ-cleared brief): a read-only window on
-  -- the bank itself — a search box, a scrolling list of banked
-  -- names, and a fact pane. The pane renders through
+  -- the bank itself — the statement card at the top (moved here
+  -- in 0.2.41), then a search box, a scrolling list of banked
+  -- names, and a fact pane under it. The pane renders through
   -- BuildBankLines, the SAME builder the GameTooltip path
   -- consumes (brief condition 3: one source for the facts), so
   -- the pane can never drift from the tooltip. READ-ONLY by
@@ -2225,6 +2194,68 @@ local function CreatePanel()
   local bank = CreateFrame("Frame", nil, panel)
   bank:SetPoint("TOPLEFT", 22, -100)
   bank:SetPoint("BOTTOMRIGHT", -22, 40)
+
+  -- Bank statement header (settled; presentation reframed
+  -- 0.2.23, Thaxtin's pick from the mock shown him 2026-12-19):
+  -- a FRAMED CARD — deep crimson face, the house gold hairline
+  -- edge, an IRS-style diamond heading in landmark-gold caps
+  -- with its rule, and the figures right-aligned in gold like a
+  -- real bank statement. The crimson that used to colour the
+  -- title now carries the card's face; the heading wears gold.
+  -- 0.2.41: the card moved from the Options header to the top
+  -- of THIS tab (Thaxtin's direction, HQ-cleared) — the
+  -- statement heads the bank it describes, and the search box,
+  -- the name list and the fact pane sit under it, their frames
+  -- shortened by the card's height. The card's construction,
+  -- colours, rows and figures source are unchanged.
+  local stmtCard = CreateFrame("Frame", nil, bank, "BackdropTemplate")
+  stmtCard:SetPoint("TOPLEFT", 2, 0)
+  stmtCard:SetSize(512, 104)
+  HouseBackdrop(stmtCard, 0.26, 0.05, 0.04, HOUSE_EDGE)
+  -- The diamond is a TEXTURE — a square rotated 45°, IRS's
+  -- MakeSectionHeader construction read at source. The diamond
+  -- GLYPH is NOT in this client's fonts: 0.2.23 shipped it as a
+  -- fontstring and Thaxtin's live screenshot showed the missing-
+  -- glyph square (his catch, 2026-12-19). Never a glyph again.
+  local stmtDiamond = stmtCard:CreateTexture(nil, "ARTWORK")
+  stmtDiamond:SetSize(7, 7)
+  stmtDiamond:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 12, -13)
+  stmtDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+  stmtDiamond:SetRotation(math.pi / 4)
+  local stmtTitle = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  stmtTitle:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 25, -10)
+  stmtTitle:SetText("YOUR IMOB BANK STATEMENT")
+  stmtTitle:SetTextColor(1, 0.83, 0)
+  local stmtRule = stmtCard:CreateTexture(nil, "ARTWORK")
+  stmtRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
+  stmtRule:SetHeight(1)
+  stmtRule:SetPoint("LEFT", stmtTitle, "RIGHT", 10, 0)
+  stmtRule:SetPoint("RIGHT", stmtCard, "RIGHT", -12, 0)
+  local function StmtRow(y, label)
+    local lab = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    lab:SetPoint("TOPLEFT", 12, y)
+    lab:SetText(label)
+    lab:SetTextColor(0.92, 0.90, 0.84)
+    local val = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    val:SetPoint("TOPRIGHT", -12, y)
+    val:SetJustifyH("RIGHT")
+    val:SetTextColor(1, 0.83, 0)
+    return val
+  end
+  local stmtMobs = StmtRow(-36, "Mobs banked")
+  local stmtZones = StmtRow(-53, "Zones covered")
+  local stmtSession = StmtRow(-70, "This session")
+  local stmtAllTime = StmtRow(-87, "All time")
+  panel.stmt = { stmtMobs, stmtZones, stmtSession, stmtAllTime }
+  RefreshStatement = function()
+    if not panel or not panel.stmt then return end
+    local mobs, zones = BankTotals()
+    panel.stmt[1]:SetText(tostring(mobs))
+    panel.stmt[2]:SetText(tostring(zones))
+    panel.stmt[3]:SetText(string.format("banked %d · received %d", sessionBanked, sessionReceived))
+    panel.stmt[4]:SetText(string.format("%d deposited · %d received", DB.stats.deposited, DB.stats.received))
+  end
+
   local bankSearch = ""
   local bankSelected = nil
   local RefreshBankList = function() end
@@ -2232,7 +2263,7 @@ local function CreatePanel()
 
   local bankSearchBox = CreateFrame("EditBox", nil, bank, "BackdropTemplate")
   bankSearchBox:SetSize(196, 24)
-  bankSearchBox:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -4)
+  bankSearchBox:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -112)
   HouseBackdrop(bankSearchBox, 0.10, 0.03, 0.03, HOUSE_EDGE)
   bankSearchBox:SetFontObject("GameFontNormal")
   bankSearchBox:SetTextColor(0.92, 0.90, 0.84)
@@ -2253,7 +2284,7 @@ local function CreatePanel()
   -- What's New scroll shape — the scrollbar shows whenever the
   -- list scrolls and hides only when the whole bank fits.
   local bankList = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
-  bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -36)
+  bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -144)
   bankList:SetPoint("BOTTOMLEFT", bank, "BOTTOMLEFT", 4, 4)
   bankList:SetWidth(196)
   local bankListChild = CreateFrame("Frame", nil, bankList)
@@ -2317,7 +2348,7 @@ local function CreatePanel()
   -- its frame is 260 wide now (228 to the -28 right anchor),
   -- the list keeps its full 196.
   local bankFacts = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
-  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -36)
+  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -144)
   bankFacts:SetPoint("BOTTOMRIGHT", bank, "BOTTOMRIGHT", -28, 4)
   local bankFactsChild = CreateFrame("Frame", nil, bankFacts)
   bankFactsChild:SetSize(256, 1)
@@ -2542,6 +2573,7 @@ local function CreatePanel()
       about:Show() aboutTab.label:SetTextColor(1, 0.87, 0.60) aboutTab.underline:Show()
     elseif which == "bank" then
       bank:Show() bankTab.label:SetTextColor(1, 0.87, 0.60) bankTab.underline:Show()
+      RefreshStatement()
     else
       opts:Show() optsTab.label:SetTextColor(1, 0.87, 0.60) optsTab.underline:Show()
       RefreshStatement()

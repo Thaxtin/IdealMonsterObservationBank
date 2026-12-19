@@ -1,5 +1,31 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.41 — 2026-12-19
+
+The statement move build — Thaxtin-settled, HQ-cleared with
+conditions, built for the gate before push:
+
+- The bank statement card moves from the Options page header
+  to the TOP of the Bank tab. The card keeps its rendering
+  exactly — the framed crimson face, the drawn-diamond heading
+  "YOUR IMOB BANK STATEMENT", the four rows (Mobs banked /
+  Zones covered / This session / All time) and the same
+  figures source. On the Bank tab the search box, the name
+  list and the fact pane sit under the card; their frames
+  shorten by the card's height (the list and pane run 292
+  tall now, panel unchanged at 560x580), and opening the tab
+  still lands the list scrolled to its top, under the card.
+  ShowView's bank branch now refreshes the statement figures,
+  so the card reads current when its tab opens.
+- Where the card sat on Options, a GENERAL SETTINGS separator
+  stands over the three behaviour ticks (share deposits /
+  chat line / show minimap button) — built exactly like the
+  WHAT THE MOB TOOLTIP SHOWS separator: a drawn diamond (a
+  rotated square texture, never the glyph) and a landmark-
+  gold caps heading with its hairline rule. The three ticks
+  and the tooltip-ticks section slide up to fill the vacated
+  space; no gap.
+
 ## 0.2.40 — 2026-12-19
 
 The Bank tab fix build — two fixes from Thaxtin's live use of
