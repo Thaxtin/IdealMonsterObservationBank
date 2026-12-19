@@ -1,5 +1,27 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.44 — 2026-12-19
+
+The plain scrollbar fix — 0.2.43 hid the template's arrow
+buttons once, at creation, and Thaxtin's screenshot showed
+them back:
+
+- This client's UIPanelScrollFrameTemplate manages its
+  arrow buttons' visibility continuously and revives them
+  on its own refreshes; shipped Forever addons reassert
+  their buttons' state on every visibility update from the
+  other side (ForeverDungeonJournal), so a one-time hide
+  was never going to hold here.
+- PlainScrollBar is now reasserted in the same breath at
+  every refresh site IMOB already runs: the What's New and
+  About sizing passes (SizeNews, SizeAbout), the Bank fact
+  pane refresh (RefreshBankFacts, both its bar paths) and
+  the Bank name list refresh (RefreshBankList). No timers,
+  no OnUpdate polling — the reassert rides refreshes that
+  already happen.
+- Nothing else moves: the bars still hide when the content
+  fits whole, and wheel and drag are untouched.
+
 ## 0.2.43 — 2026-12-19
 
 The plain scrollbar build — Thaxtin's live catch during his

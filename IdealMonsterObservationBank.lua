@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.44", "Scrollbars stay plain: the game's scroll frame brought its arrow buttons back each time a page refreshed, so they are now hidden again at every refresh. Plain bar, no arrows, on What's New, About and both Bank scrolls — wheel and drag exactly as before." },
   { "0.2.43", "Scrollbars go plain: the arrow buttons at the ends of IMOB's scrollbars are gone. The What's New, About and Bank pages scroll on a plain bar now, like the rest of the Ideal family — the wheel, the drag and the hide-when-it-fits all work exactly as before." },
   { "0.2.42", "The Bank tab comes first: it now stands at the left of the tab row, and the panel opens on it — your bank is the first thing you see, statement fresh at the top. Options, What's New and About follow in that order." },
   { "0.2.41", "The bank statement moves house: it now heads the Bank tab, above the search, the name list and the fact pane — the numbers on top of the bank they describe. Where it sat on the Options page, a GENERAL SETTINGS heading now stands over the sharing and button ticks." },
@@ -1838,11 +1839,18 @@ local TT_BOXES = {
 -- and down arrow buttons, and no other Ideal addon shows
 -- them — IRS's MakeScrollList and IDLE's bar are hand-rolled
 -- plain sliders. Hide both buttons on every IMOB scroll bar
--- so the bars read plain like the family's. Each button's
--- own hidden flag persists across the bar's Hide/Show
--- cycles, so the hide-when-fits logic at each site is
--- untouched; wheel and drag are the template's own and do
--- not move.
+-- so the bars read plain like the family's.
+-- 0.2.44 (Thaxtin's live catch on 0.2.43): the creation-time
+-- hide alone did NOT hold. This client's template manages
+-- its buttons' visibility continuously and brings them back
+-- on its own refreshes — shipped Forever code does the same
+-- from the other side (ForeverDungeonJournal reasserts its
+-- buttons' state on every visibility update). So the hide
+-- is reasserted in the same breath at every refresh site
+-- IMOB already runs: SizeNews, SizeAbout, RefreshBankFacts
+-- and RefreshBankList each call PlainScrollBar where they
+-- show or hide their bar. No timers, no polling; wheel and
+-- drag are the template's own and do not move.
 local function PlainScrollBar(scroll)
   local bar = scroll and scroll.ScrollBar
   if not bar then return end
@@ -2166,6 +2174,7 @@ local function CreatePanel()
     if bar then
       if (h + 4) <= newsScroll:GetHeight() then bar:Hide() else bar:Show() end
     end
+    PlainScrollBar(newsScroll) -- 0.2.44: reassert the plain bar on refresh
     newsScroll:SetVerticalScroll(0)
   end
   news:SetScript("OnShow", SizeNews)
@@ -2224,6 +2233,7 @@ local function CreatePanel()
     if bar then
       if (h + 4) <= abScroll:GetHeight() then bar:Hide() else bar:Show() end
     end
+    PlainScrollBar(abScroll) -- 0.2.44: reassert the plain bar on refresh
     -- SOP §9: the page opens at its own top — the first thing a
     -- player sees is the addon's own name, never the family list
     -- partway down (Thaxtin's live catch on 0.2.19).
@@ -2448,6 +2458,7 @@ local function CreatePanel()
       bankFactsChild:SetHeight((bankFactHint:GetStringHeight() or 0) + 4)
       local bar = bankFacts.ScrollBar
       if bar then bar:Hide() end
+      PlainScrollBar(bankFacts) -- 0.2.44: reassert the plain bar on refresh
       bankFacts:SetVerticalScroll(0)
       return
     end
@@ -2482,6 +2493,7 @@ local function CreatePanel()
     if bar then
       if (y + 4) <= bankFacts:GetHeight() then bar:Hide() else bar:Show() end
     end
+    PlainScrollBar(bankFacts) -- 0.2.44: reassert the plain bar on refresh
     bankFacts:SetVerticalScroll(0)
   end
 
@@ -2540,6 +2552,7 @@ local function CreatePanel()
     if bar then
       if (shown * 18 + 4) <= bankList:GetHeight() then bar:Hide() else bar:Show() end
     end
+    PlainScrollBar(bankList) -- 0.2.44: reassert the plain bar on refresh
     -- The pane renders whatever the selection now is, so a
     -- filter change can never leave yesterday's mob on show.
     RefreshBankFacts()
