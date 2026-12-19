@@ -147,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
@@ -159,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
-  { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1183,16 +1183,20 @@ local function CreatePanel()
 
   -- Family panel adoption (0.2.13, HQ gate item — the miss was
   -- caught live by Thaxtin on 0.2.11: the seal shipped only as the
-  -- .toc icon and the panel wore nothing family): the ghosted seal
+  -- .toc icon and the panel wore nothing family): the ghosted
   -- watermark, the drawn banner plate and the Cinzel title, mirrored
   -- from IDLE's shipped panel (the family's reference implementation,
   -- as applied by IGUI 0.1.3). Watermark parameters are IDLE's exact
-  -- ones; the texture is IMOB's own shipped IdealSeal.tga, the same
-  -- file that is already its .toc IconTexture (IGUI's shape).
+  -- ones. The texture is IdealMark (0.2.16, HQ's watermark
+  -- carve-out): the ghost is the line-drawn MARK on every family
+  -- panel — IRS and IDLE ship it that way — because the coloured
+  -- seal carries an opaque crimson field and renders at ghost
+  -- alpha as a faint red square, not a laurel (Thaxtin's live catch
+  -- on IGOLD 0.3.8). The seal keeps its own surface: the .toc icon.
   local watermark = panel:CreateTexture(nil, "ARTWORK")
   watermark:SetSize(300, 300)
   watermark:SetPoint("CENTER", 0, -20)
-  watermark:SetTexture("Interface\\AddOns\\IdealMonsterObservationBank\\IdealSeal")
+  watermark:SetTexture("Interface\\AddOns\\IdealMonsterObservationBank\\IdealMark")
   watermark:SetVertexColor(1, 0.82, 0.35)
   watermark:SetAlpha(0.14)
   watermark:SetDrawLayer("ARTWORK", 7)
@@ -1274,6 +1278,10 @@ local function CreatePanel()
   closeFs:SetText("X")
   closeFs:SetTextColor(1, 0.87, 0.60)
   close:SetFontString(closeFs)
+  local closeHi = close:CreateTexture()
+  closeHi:SetAllPoints(close)
+  closeHi:SetColorTexture(1, 0.85, 0.4, 0.16)
+  close:SetHighlightTexture(closeHi)
   close:SetScript("OnClick", function() panel:Hide() end)
 
   -- Views
@@ -1407,6 +1415,10 @@ local function CreatePanel()
     fs:SetText(text)
     fs:SetTextColor(0.75, 0.72, 0.62)
     b:SetFontString(fs)
+    local hi = b:CreateTexture()
+    hi:SetAllPoints(b)
+    hi:SetColorTexture(1, 0.85, 0.4, 0.16)
+    b:SetHighlightTexture(hi)
     b.label = fs
     return b
   end
