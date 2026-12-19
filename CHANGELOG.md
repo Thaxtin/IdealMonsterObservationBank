@@ -2,15 +2,18 @@
 
 ## 0.2.48 — 2026-12-19
 
-The pop-up preview build — the first-run sharing screen
-can be looked at again, any time:
+The pop-up revisit build — the first-run sharing screen
+opens again, any time, and changes made there take
+effect:
 
-- /imob popup opens the sharing pop-up on demand, in
-  preview mode, whatever the seen-it flag says. Both
-  buttons just close it and write nothing — sharing,
-  the tell-me tick and the seen-it flag are untouched.
-  Changing the sharing choice itself still lives on
-  the panel ticks and the /imob share switch.
+- /imob popup reopens the sharing pop-up on demand, as
+  a live dialog, whatever the seen-it flag says. The
+  tell-me tick starts from the player's current setting;
+  Share applies sharing and the tick, Keep private
+  clears both — the same writes the first-run screen
+  makes. The seen-it flag is the one thing the command
+  path never changes. The choice also stays on the
+  panel ticks and the /imob share switch.
 
 ## 0.2.47 — 2026-12-19
 

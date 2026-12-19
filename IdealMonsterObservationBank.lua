@@ -146,7 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
-  { "0.2.48", "/imob popup: the first-run sharing screen can be looked at again, any time. Type /imob popup and it opens in preview — read the choice over, close it with either button, and nothing changes; your sharing stays exactly as your panel ticks have it. Changing the choice still lives on those ticks, and on /imob share." },
+  { "0.2.48", "/imob popup: the first-run sharing screen opens again, any time — and it is live. Type /imob popup, and the choice is in front of you with the tell-me tick set the way you have it now; Share or Keep private takes effect on the spot, exactly as it did the first time. The panel ticks and /imob share still change it too." },
   { "0.2.47", "The defaults talk, settled. A fresh install now shows level range, and keeps the hunter-only lines — tameable and what it teaches, and what a tameable eats — off until you tick them on. The value line reads Average vendor value per kill, on the options tick and on the mob alike. And the first-run sharing screen asks the tell-me question right there, under the choice it belongs to. Your own settings are untouched — defaults only ever fill blanks, so only new banks start this way." },
   { "0.2.46", "The minimap button's right-click menu is gone: its only entry opened the panel, which the left click already does. Right click now does nothing; left click opens the panel, and dragging still moves the button." },
   { "0.2.45", "Scrollbars wear the family face: IMOB's bars are skinned to the same recipe the rest of the family uses — slim at 10 wide, no framed track, a plain dim-gold thumb. What's New, About and both Bank scrolls all wear it; the arrows stay gone, and wheel, drag and hide-when-it-fits work exactly as before." },
@@ -2806,17 +2806,23 @@ end
 -- here. The spyglass and crimson/gold dressing keep it from being
 -- just another first-run box.
 -- ------------------------------------------------------------------
--- /imob popup (0.2.48): while popupPreview is set, the pop-up
--- below is a look-only preview — both buttons close it and
--- write nothing (share, shareChatLine and seenIntro all
--- untouched). It lets a player read the sharing choice again
--- any time; changing the choice itself stays on the panel's
--- ticks and the /imob share switch.
-local popupPreview = false
+-- /imob popup (0.2.48): the sharing pop-up can be reopened
+-- any time with /imob popup, as a live dialog — not a
+-- rehearsal. introRevisit marks the command path: the
+-- tell-me tick starts from the player's current setting
+-- there, both buttons apply exactly as they do on first
+-- run, and the one thing the command path never touches is
+-- seenIntro. The choice also stays on the panel's ticks
+-- and the /imob share switch.
+local introRevisit = false
 local intro = nil
 local introShowAt = nil
-local function ShowIntro()
+local introTell = nil
+local function ShowIntro(revisit)
   if intro then
+    if revisit and introTell then
+      introTell:SetChecked(DB.settings.shareChatLine and true or false)
+    end
     intro:Show()
     return
   end
@@ -2832,8 +2838,8 @@ local function ShowIntro()
   })
   intro:SetClampedToScreen(true)
   tinsert(UISpecialFrames, "IdealMonsterObservationBankIntro")
-  -- A preview dismissed with Esc ends the preview too.
-  intro:SetScript("OnHide", function() popupPreview = false end)
+  -- A revisit dismissed with Esc ends the revisit too.
+  intro:SetScript("OnHide", function() introRevisit = false end)
 
   local glass = intro:CreateTexture(nil, "ARTWORK")
   glass:SetSize(44, 44)
@@ -2885,34 +2891,29 @@ local function ShowIntro()
   tellLabel:SetPoint("LEFT", tellCheck, "RIGHT", 2, 0)
   tellLabel:SetText("Tell me in chat when my IMOB bank grows from sharing")
   tellLabel:SetTextColor(0.92, 0.90, 0.84)
+  introTell = tellCheck
+  -- On the /imob popup path the tick starts from the
+  -- player's current setting; on first run it starts
+  -- unticked, as settled in the defaults talk.
+  if revisit then
+    tellCheck:SetChecked(DB.settings.shareChatLine and true or false)
+  end
 
   local shareBtn = HouseButton(intro, "Share my deposits", 170)
   shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
   shareBtn:SetScript("OnClick", function()
-    -- Preview (/imob popup): close the pop-up, write nothing.
-    if popupPreview then
-      popupPreview = false
-      intro:Hide()
-      return
-    end
     DB.settings.share = true
     DB.settings.shareChatLine = tellCheck:GetChecked() and true or false
-    DB.settings.seenIntro = true
+    if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
   end)
   local privBtn = HouseButton(intro, "Keep my IMOB bank private", 195)
   privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
   privBtn:SetScript("OnClick", function()
-    -- Preview (/imob popup): close the pop-up, write nothing.
-    if popupPreview then
-      popupPreview = false
-      intro:Hide()
-      return
-    end
     DB.settings.share = false
     DB.settings.shareChatLine = false
-    DB.settings.seenIntro = true
+    if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")
   end)
@@ -2923,11 +2924,11 @@ local function ShowIntro()
   teaser:SetTextColor(0.92, 0.90, 0.84)
 end
 
--- /imob popup (0.2.48): show the first-run pop-up on demand,
--- in preview mode, whatever seenIntro says.
-local function ShowPopupPreview()
-  popupPreview = true
-  ShowIntro()
+-- /imob popup (0.2.48): reopen the sharing pop-up on demand,
+-- as a live dialog, whatever seenIntro says.
+local function ShowPopupRevisit()
+  introRevisit = true
+  ShowIntro(true)
 end
 
 -- ------------------------------------------------------------------
@@ -3214,7 +3215,7 @@ SlashCmdList["IDEALMONSTEROBSERVATIONBANK"] = function(msg)
     end
     Print("sharing is " .. (DB.settings.share and "ON" or "OFF") .. ".")
   elseif string.find(msg, "popup", 1, true) then
-    ShowPopupPreview()
+    ShowPopupRevisit()
   else
     TogglePanel()
   end
