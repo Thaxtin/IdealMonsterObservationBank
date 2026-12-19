@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.40", "Two Bank tab fixes from live use: the fact pane steps right, clear of the name list's scrollbar, so its text no longer crowds the list; and the pane now follows the search — when the mob you were reading is filtered out, the pane moves to the first mob the search leaves standing instead of showing the old one." },
   { "0.2.39", "A Bank tab joins the panel: search your whole bank, pick any mob, and read its banked facts right there — the same lines its tooltip shows, drawn from the same source, so the two can never disagree. The tooltip's pale-green lines move to the family gold and cream, and the Kind line's Elite and Boss now wear gold while Rare wears silver. The minimap button's right-click menu holds only Open the bank panel — the panel's tick is the one place the button hides." },
   { "0.2.38", "Sharing hardened. The biggest bank records now travel in parts, so a rich record is no longer lost on the swap; numbers arriving from other players are checked before they join your bank; and swaps are accepted on group and guild channels only. IMOB's tooltip lines also stay off protected tooltips now." },
   { "0.2.37", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
@@ -2306,12 +2307,20 @@ local function CreatePanel()
   end
 
   -- Fact pane: pooled descriptor rows over a scroll child,
-  -- same scroll shape as the list.
+  -- same scroll shape as the list. Gutter (0.2.40, Thaxtin's
+  -- live catch on 0.2.39): the pane's frame starts at x=228 —
+  -- the name list's frame ends at x=200 (its left 4 + width
+  -- 196, scrollbar inside that edge), so the frames sit 28
+  -- apart and the pane's text column (frame left + the rows'
+  -- 4 offset = 232) clears the list frame's right edge by 32.
+  -- The 12 the pane gained came out of the pane's own width:
+  -- its frame is 260 wide now (228 to the -28 right anchor),
+  -- the list keeps its full 196.
   local bankFacts = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
-  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 216, -36)
+  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -36)
   bankFacts:SetPoint("BOTTOMRIGHT", bank, "BOTTOMRIGHT", -28, 4)
   local bankFactsChild = CreateFrame("Frame", nil, bankFacts)
-  bankFactsChild:SetSize(268, 1)
+  bankFactsChild:SetSize(256, 1)
   bankFacts:SetScrollChild(bankFactsChild)
   bankFacts:EnableMouseWheel(true)
   bankFacts:SetScript("OnMouseWheel", function(self, delta)
@@ -2323,7 +2332,7 @@ local function CreatePanel()
   end)
   local bankFactHint = bankFactsChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   bankFactHint:SetPoint("TOPLEFT", bankFactsChild, "TOPLEFT", 4, 0)
-  bankFactHint:SetWidth(260)
+  bankFactHint:SetWidth(248)
   bankFactHint:SetJustifyH("LEFT")
   bankFactHint:SetTextColor(0.70, 0.64, 0.55)
   bankFactHint:SetText("Pick a mob on the left to see what the bank knows about it.")
@@ -2332,7 +2341,7 @@ local function CreatePanel()
     local row = bankFactRows[i]
     if row then return row end
     row = CreateFrame("Frame", nil, bankFactsChild)
-    row:SetSize(268, 14)
+    row:SetSize(256, 14)
     local left = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     left:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
     left:SetJustifyH("LEFT")
@@ -2366,15 +2375,15 @@ local function CreatePanel()
       row.left:SetTextColor(line.r or 1, line.g or 1, line.b or 1)
       local h
       if line.right ~= nil then
-        row.left:SetWidth(168)
+        row.left:SetWidth(160)
         row.right:Show()
-        row.right:SetWidth(96)
+        row.right:SetWidth(92)
         row.right:SetText(line.right)
         row.right:SetTextColor(line.rr or 1, line.gg or 1, line.bb or 1)
         h = math.max(row.left:GetStringHeight() or 0, row.right:GetStringHeight() or 0)
       else
         row.right:Hide()
-        row.left:SetWidth(260)
+        row.left:SetWidth(248)
         h = row.left:GetStringHeight() or 0
       end
       if h < 12 then h = 12 end
@@ -2394,7 +2403,8 @@ local function CreatePanel()
     local names = {}
     for name in pairs(DB.mobs) do names[#names + 1] = name end
     table.sort(names)
-    local shown = 0
+    -- The filtered list, in display order.
+    local filtered = {}
     for _, name in ipairs(names) do
       local match = true
       if bankSearch ~= "" then
@@ -2407,20 +2417,35 @@ local function CreatePanel()
         end)
         match = ok and found or false
       end
-      if match then
-        shown = shown + 1
-        local row = BankRow(shown)
-        row.mobName = name
-        row.label:SetText(name)
-        if name == bankSelected then
-          row.label:SetTextColor(1, 0.87, 0.60)
-          row.underline:Show()
-        else
-          row.label:SetTextColor(0.92, 0.90, 0.84)
-          row.underline:Hide()
-        end
-        row:Show()
+      if match then filtered[#filtered + 1] = name end
+    end
+    -- Selection follows the filter (0.2.40, desk catch on
+    -- Thaxtin's 0.2.39 screenshots: with "gelkis" in the search
+    -- the pane kept showing Admiral Lamora, who was not in the
+    -- list at all). If the selected mob is not in the filtered
+    -- list, the selection falls to the first filtered row; an
+    -- empty list clears it, so the pane shows its hint and
+    -- never stale facts. A selection that IS in the list does
+    -- not move.
+    local selectedIn = false
+    for _, name in ipairs(filtered) do
+      if name == bankSelected then selectedIn = true break end
+    end
+    if not selectedIn then bankSelected = filtered[1] end
+    local shown = 0
+    for _, name in ipairs(filtered) do
+      shown = shown + 1
+      local row = BankRow(shown)
+      row.mobName = name
+      row.label:SetText(name)
+      if name == bankSelected then
+        row.label:SetTextColor(1, 0.87, 0.60)
+        row.underline:Show()
+      else
+        row.label:SetTextColor(0.92, 0.90, 0.84)
+        row.underline:Hide()
       end
+      row:Show()
     end
     for i = shown + 1, #bankRows do bankRows[i]:Hide() end
     if shown == 0 then bankEmpty:Show() else bankEmpty:Hide() end
@@ -2429,12 +2454,17 @@ local function CreatePanel()
     if bar then
       if (shown * 18 + 4) <= bankList:GetHeight() then bar:Hide() else bar:Show() end
     end
+    -- The pane renders whatever the selection now is, so a
+    -- filter change can never leave yesterday's mob on show.
+    RefreshBankFacts()
   end
 
   bank:SetScript("OnShow", function()
     -- Opening the tab lands the list at its top; a selection
     -- that has left the bank (or none yet) falls to the first
-    -- banked name, so the pane opens on real facts.
+    -- banked name, so the pane opens on real facts. (From
+    -- 0.2.40 RefreshBankList applies the same rule against the
+    -- FILTERED list on every refresh, this one included.)
     if not bankSelected or not DB.mobs[bankSelected] then
       local first = nil
       for name in pairs(DB.mobs) do

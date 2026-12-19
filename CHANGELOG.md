@@ -1,5 +1,34 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.40 — 2026-12-19
+
+The Bank tab fix build — two fixes from Thaxtin's live use of
+0.2.39, built and pushed on the fix lane the same evening:
+
+- The gutter (Thaxtin's catch): the fact pane's text started
+  almost on top of the name list's scrollbar. The pane's frame
+  now starts at x=228 instead of 216 — the list's frame ends
+  at x=200 (left 4 + width 196, its scrollbar inside that
+  edge), so the pane's text column (frame left + 4 = 232)
+  clears the list's right edge by 32. The space came out of
+  the pane's own width (frame 260 wide, scroll child 256,
+  two-column rows 160/92 inside it); the list keeps its full
+  196 and the panel stays 560 wide.
+- The selection follows the filter (desk catch from the same
+  screenshots): with "gelkis" in the search, the pane kept
+  showing Admiral Lamora, who was not in the filtered list.
+  Now, whenever the filtered list changes — search typed, tab
+  opened — a selected mob that is not in it falls to the
+  first filtered row and the pane renders that mob; an empty
+  filtered list clears the selection, so the pane shows its
+  hint and never stale facts. A selection that IS in the
+  filtered list does not move.
+
+Suite: the bank bench gains a second seeded mob and drives
+the whole filter sequence (filtered-out selection moves,
+in-filter selection stays, empty filter shows no stale
+facts); the gutter is pinned at its source constants.
+
 ## 0.2.39 — 2026-12-19
 
 The Bank tab build (HQ-cleared brief, four binding conditions):
