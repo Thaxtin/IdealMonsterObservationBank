@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
   { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
   { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
   { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
   { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
   { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
-  { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1637,6 +1637,10 @@ local function HouseButton(parent, text, w)
   hi:SetAllPoints(b)
   hi:SetColorTexture(1, 0.85, 0.4, 0.16)
   b:SetHighlightTexture(hi)
+  local pushed = b:CreateTexture()
+  pushed:SetAllPoints(b)
+  pushed:SetColorTexture(0, 0, 0, 0.28)
+  b:SetPushedTexture(pushed)
   return b
 end
 
@@ -1768,6 +1772,16 @@ local function CreatePanel()
   panel.FitTitle = FitTitle
   FitTitle()
 
+  -- Subtitle (0.2.22, SOP §5): the slot is ALWAYS filled — one
+  -- short line, the addon's one-sentence identity, no "WoW
+  -- Forever" prefix (a given for anyone running it). GameFont-
+  -- NormalSmall in the label gold, under the title.
+  local subtitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  subtitle:SetPoint("TOP", title, "BOTTOM", 0, -2)
+  subtitle:SetText("The truth about mobs, learned from real play.")
+  subtitle:SetTextColor(1, 0.87, 0.60)
+  panel.subtitle = subtitle
+
   local close = CreateFrame("Button", nil, panel, "BackdropTemplate")
   close:SetSize(24, 24)
   close:SetPoint("TOPRIGHT", -6, -6)
@@ -1781,11 +1795,17 @@ local function CreatePanel()
   closeHi:SetAllPoints(close)
   closeHi:SetColorTexture(1, 0.85, 0.4, 0.16)
   close:SetHighlightTexture(closeHi)
+  local closePushed = close:CreateTexture()
+  closePushed:SetAllPoints(close)
+  closePushed:SetColorTexture(0, 0, 0, 0.28)
+  close:SetPushedTexture(closePushed)
   close:SetScript("OnClick", function() panel:Hide() end)
 
-  -- Views
+  -- Views (0.2.22: content anchors below the inside tab row,
+  -- SOP §8 — TOPLEFT (22, -100); the footer strip owns the
+  -- bottom 40 the views already respected)
   local opts = CreateFrame("Frame", nil, panel)
-  opts:SetPoint("TOPLEFT", 22, -68)
+  opts:SetPoint("TOPLEFT", 22, -100)
   opts:SetPoint("BOTTOMRIGHT", -22, 40)
   panel.opts = opts
 
@@ -1798,7 +1818,7 @@ local function CreatePanel()
   stmtTitle:SetTextColor(0.85, 0.25, 0.22)
   local stmt1 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   stmt1:SetPoint("TOPLEFT", 2, -24)
-  stmt1:SetTextColor(1, 0.82, 0)
+  stmt1:SetTextColor(0.92, 0.90, 0.84)
   local stmt2 = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   stmt2:SetPoint("TOPLEFT", 2, -42)
   stmt2:SetTextColor(0.92, 0.90, 0.84)
@@ -1849,7 +1869,7 @@ local function CreatePanel()
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   ttHead:SetPoint("TOPLEFT", 2, -176)
   ttHead:SetText("What the mob tooltip shows:")
-  ttHead:SetTextColor(1, 0.82, 0)
+  ttHead:SetTextColor(1, 0.83, 0)
   for i, item in ipairs(TT_BOXES) do
     local key = item[1]
     local col = (i <= 9) and 2 or 268
@@ -1859,13 +1879,23 @@ local function CreatePanel()
       function(v) DB.settings.tt[key] = v end)
   end
 
-  -- What's New view (house rule 17)
+  -- What's New view (house rule 17). From 0.2.22 the page rides
+  -- a scroll frame on the About's shape (SOP §11: the page
+  -- scrolls, §8's visible-scrollbar rule, §9's open-at-top reset)
+  -- — thirteen entries never fit the view whole, and the old
+  -- fixed text simply ran past its bottom edge.
   local news = CreateFrame("Frame", nil, panel)
-  news:SetPoint("TOPLEFT", 22, -68)
+  news:SetPoint("TOPLEFT", 22, -100)
   news:SetPoint("BOTTOMRIGHT", -22, 40)
-  local newsText = news:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  newsText:SetPoint("TOPLEFT", 2, -2)
-  newsText:SetWidth(505)
+  local newsScroll = CreateFrame("ScrollFrame", nil, news, "UIPanelScrollFrameTemplate")
+  newsScroll:SetPoint("TOPLEFT", news, "TOPLEFT", 4, -4)
+  newsScroll:SetPoint("BOTTOMRIGHT", news, "BOTTOMRIGHT", -28, 4)
+  local newsChild = CreateFrame("Frame", nil, newsScroll)
+  newsChild:SetSize(480, 1)
+  newsScroll:SetScrollChild(newsChild)
+  local newsText = newsChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  newsText:SetPoint("TOPLEFT", newsChild, "TOPLEFT", 4, 0)
+  newsText:SetWidth(472)
   newsText:SetJustifyH("LEFT")
   newsText:SetTextColor(0.92, 0.90, 0.84)
   do
@@ -1875,6 +1905,24 @@ local function CreatePanel()
     end
     newsText:SetText(table.concat(parts, "\n\n"))
   end
+  newsScroll:EnableMouseWheel(true)
+  newsScroll:SetScript("OnMouseWheel", function(self, delta)
+    local range = self:GetVerticalScrollRange() or 0
+    local new = (self:GetVerticalScroll() or 0) - (delta or 0) * 24
+    if new < 0 then new = 0 end
+    if new > range then new = range end
+    self:SetVerticalScroll(new)
+  end)
+  local function SizeNews()
+    local h = newsText:GetStringHeight() or 0
+    if h > 0 then newsChild:SetHeight(h + 4) end
+    local bar = newsScroll.ScrollBar
+    if bar then
+      if (h + 4) <= newsScroll:GetHeight() then bar:Hide() else bar:Show() end
+    end
+    newsScroll:SetVerticalScroll(0)
+  end
+  news:SetScript("OnShow", SizeNews)
   news:Hide()
   panel.news = news
 
@@ -1886,7 +1934,7 @@ local function CreatePanel()
   -- rides a scroll child on IGUI's proven shape — the panel keeps
   -- its size, the canonical content stays whole, and the text flows.
   local about = CreateFrame("Frame", nil, panel)
-  about:SetPoint("TOPLEFT", 22, -68)
+  about:SetPoint("TOPLEFT", 22, -100)
   about:SetPoint("BOTTOMRIGHT", -22, 40)
   local abScroll = CreateFrame("ScrollFrame", nil, about, "UIPanelScrollFrameTemplate")
   abScroll:SetPoint("TOPLEFT", about, "TOPLEFT", 4, -4)
@@ -1906,8 +1954,8 @@ local function CreatePanel()
     "MIT License — Copyright (c) 2026 Thaxtin\n\n" ..
     "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
     "|cffffd200Other Ideal addons:|r\n" ..
-    "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
-    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
+    "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
+    "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
     "|cffffd200Notes:|r\n" ..
     "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
     "What changed in each build: see the What's New tab.")
@@ -1922,43 +1970,80 @@ local function CreatePanel()
   local function SizeAbout()
     local h = abText:GetStringHeight() or 0
     if h > 0 then abChild:SetHeight(h + 4) end
+    -- SOP §8: the scrollbar hides when the content fits whole.
+    local bar = abScroll.ScrollBar
+    if bar then
+      if (h + 4) <= abScroll:GetHeight() then bar:Hide() else bar:Show() end
+    end
+    -- SOP §9: the page opens at its own top — the first thing a
+    -- player sees is the addon's own name, never the family list
+    -- partway down (Thaxtin's live catch on 0.2.19).
+    abScroll:SetVerticalScroll(0)
   end
   about:SetScript("OnShow", SizeAbout)
   about:Hide()
   panel.about = about
 
+  -- Footer (0.2.22, SOP §12): the credit plus one "Also:" per
+  -- other PUBLISHED addon — name and slash command only, no
+  -- descriptions — GameFontNormalSmall in the signature dim
+  -- gold, bottom centre. IOPEN's line joins after it publishes.
+  local footer = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  footer:SetPoint("BOTTOM", panel, "BOTTOM", 0, 14)
+  footer:SetText("An Ideal addon by Thaxtin  |  Also: Ideal Reminder System (/irs)  |  Also: Ideal Dungeon Level Explorer (/idle)")
+  footer:SetTextColor(0.62, 0.53, 0.36)
+  panel.footer = footer
+
+  -- Tabs (0.2.22, SOP §8): INSIDE the panel on the standard row —
+  -- the below-the-panel row is retired (Thaxtin's ruling: IMOB
+  -- copied IDLE's placement but IMOB's panel has the room). House
+  -- kit at kit face, 104 wide on a 110 pitch from TOPLEFT
+  -- (16, -68); selection is marked by the PAIR — the gold
+  -- underline and the label shades, active (1, 0.87, 0.60),
+  -- inactive (0.70, 0.64, 0.55).
   local function TabButton(text, x)
     local b = CreateFrame("Button", nil, panel, "BackdropTemplate")
-    b:SetSize(118, 22)
-    b:SetPoint("BOTTOMLEFT", x, -19)
-    HouseBackdrop(b, 0.10, 0.10, 0.11, HOUSE_EDGE)
-    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b:SetSize(104, 24)
+    b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -68)
+    HouseBackdrop(b, 0.23, 0.06, 0.05, HOUSE_EDGE)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     fs:SetAllPoints(b)
     fs:SetText(text)
-    fs:SetTextColor(0.75, 0.72, 0.62)
+    fs:SetTextColor(0.70, 0.64, 0.55)
     b:SetFontString(fs)
     local hi = b:CreateTexture()
     hi:SetAllPoints(b)
     hi:SetColorTexture(1, 0.85, 0.4, 0.16)
     b:SetHighlightTexture(hi)
+    local pushed = b:CreateTexture()
+    pushed:SetAllPoints(b)
+    pushed:SetColorTexture(0, 0, 0, 0.28)
+    b:SetPushedTexture(pushed)
+    local underline = b:CreateTexture(nil, "OVERLAY")
+    underline:SetSize(100, 2)
+    underline:SetPoint("BOTTOM", b, "BOTTOM", 0, 2)
+    underline:SetColorTexture(1, 0.82, 0.35, 1)
+    underline:Hide()
     b.label = fs
+    b.underline = underline
     return b
   end
-  local optsTab = TabButton("Options", 30)
-  local newsTab = TabButton("What's New", 152)
-  local aboutTab = TabButton("About", 274)
+  local optsTab = TabButton("Options", 16)
+  local newsTab = TabButton("What's New", 126)
+  local aboutTab = TabButton("About", 236)
 
   local function ShowView(which)
     opts:Hide() news:Hide() about:Hide()
-    optsTab.label:SetTextColor(0.75, 0.72, 0.62)
-    newsTab.label:SetTextColor(0.75, 0.72, 0.62)
-    aboutTab.label:SetTextColor(0.75, 0.72, 0.62)
+    for _, t in ipairs({ optsTab, newsTab, aboutTab }) do
+      t.label:SetTextColor(0.70, 0.64, 0.55)
+      t.underline:Hide()
+    end
     if which == "news" then
-      news:Show() newsTab.label:SetTextColor(1, 0.87, 0.60)
+      news:Show() newsTab.label:SetTextColor(1, 0.87, 0.60) newsTab.underline:Show()
     elseif which == "about" then
-      about:Show() aboutTab.label:SetTextColor(1, 0.87, 0.60)
+      about:Show() aboutTab.label:SetTextColor(1, 0.87, 0.60) aboutTab.underline:Show()
     else
-      opts:Show() optsTab.label:SetTextColor(1, 0.87, 0.60)
+      opts:Show() optsTab.label:SetTextColor(1, 0.87, 0.60) optsTab.underline:Show()
       RefreshStatement()
     end
     panel.view = which
@@ -2075,7 +2160,7 @@ local function ShowIntro()
   local teaser = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   teaser:SetPoint("BOTTOM", 0, 22)
   teaser:SetText("Your IMOB bank today: empty. Your first deposit is one fight away.")
-  teaser:SetTextColor(1, 0.82, 0)
+  teaser:SetTextColor(0.92, 0.90, 0.84)
   LogNote("intro-created", "frame built")
   introCheckAt = (GetTime and GetTime() or 0) + 3
 end
