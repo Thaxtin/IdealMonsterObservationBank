@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
   { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
   { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
   { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
   { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
   { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
-  { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1907,13 +1907,7 @@ local function CreatePanel()
     "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
     "|cffffd200Other Ideal addons:|r\n" ..
     "Ideal Reminder System (IRS) — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
-    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n" ..
-    "Ideal Guild Recruitment, Organization & Workspace (IGROW) — One light window onto the guild: a joins/lefts log with departure reasons, one-screen roster management, recruiting and welcomes — guild management in a single Ideal addon.\n" ..
-    "Ideal Talent Comparison Helper (ITCH) — Shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose.\n" ..
-    "Ideal Minimal Adjustable Gameplay Enhancer (IMAGE) — A flat, minimal skin for WoW Forever's unit frames, nameplates and tooltips — Blizzard's own UI underneath, unchanged. IMAGE paints how the game shows things; it never replaces how the game works.\n" ..
-    "Ideal Gold Overview, Live Display (IGOLD) — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.\n" ..
-    "Ideal One-Click Purveyor, Evaluator & Net (IOPEN) — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.\n" ..
-    "Ideal Gear Upgrade Informant (IGUI) — Judges whether a piece of gear is an upgrade for your current spec — it reads the item's stats from the game itself and scores it against what you are wearing, and when a clean judgement cannot be made, it says so instead of guessing.\n\n" ..
+    "Ideal Dungeon Level Explorer (IDLE) — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n\n" ..
     "|cffffd200Notes:|r\n" ..
     "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
     "What changed in each build: see the What's New tab.")
