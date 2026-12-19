@@ -1,5 +1,23 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.49 — 2026-12-19
+
+The pop-up dress build — the sharing pop-up gets the
+family's colours and buttons, can be dragged, and its
+wording is much shorter:
+
+- The header carries the panel's crimson banner plate,
+  with the spyglass still its centrepiece; both buttons
+  are the family's house kit; and the dialog drags by
+  its top, clamped to screen, on the panel's own drag
+  construction.
+- The wording is cut to a notification, not a tutorial:
+  three short lines — what IMOB does, what sharing
+  does, and whose choice it is. The title, the welcome
+  line, the tell-me tick, the button labels and the
+  closing line are unchanged, and the choice itself
+  works exactly as it did.
+
 ## 0.2.48 — 2026-12-19
 
 The pop-up revisit build — the first-run sharing screen

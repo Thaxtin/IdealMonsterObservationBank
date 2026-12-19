@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.49", "The sharing screen wears the family dress: its header carries the same crimson banner plate as the panel, with the spyglass still at its centre, its buttons are the family's own house kit, and the screen drags by its top like the panel does. Its wording is much shorter, too — what IMOB does, what sharing does, and whose choice it is, in three short lines. The choice itself works exactly as before." },
   { "0.2.48", "/imob popup: the first-run sharing screen opens again, any time — and it is live. Type /imob popup, and the choice is in front of you with the tell-me tick set the way you have it now; Share or Keep private takes effect on the spot, exactly as it did the first time. The panel ticks and /imob share still change it too." },
   { "0.2.47", "The defaults talk, settled. A fresh install now shows level range, and keeps the hunter-only lines — tameable and what it teaches, and what a tameable eats — off until you tick them on. The value line reads Average vendor value per kill, on the options tick and on the mob alike. And the first-run sharing screen asks the tell-me question right there, under the choice it belongs to. Your own settings are untouched — defaults only ever fill blanks, so only new banks start this way." },
   { "0.2.46", "The minimap button's right-click menu is gone: its only entry opened the panel, which the left click already does. Right click now does nothing; left click opens the panel, and dragging still moves the button." },
@@ -2814,6 +2815,17 @@ end
 -- run, and the one thing the command path never touches is
 -- seenIntro. The choice also stays on the panel's ticks
 -- and the /imob share switch.
+-- 0.2.49: the pop-up takes the family's dress, on
+-- Thaxtin's picks from the mock — the panel's crimson
+-- banner plate across its header (treatment A) with the
+-- spyglass still the centrepiece, a drag on the panel's
+-- own construction clamped to screen, and the wording
+-- cut to a notification, not a tutorial (Thaxtin's
+-- direction, superseding the 2026-12-14 wording on his
+-- word): three short beats say what IMOB does, what
+-- sharing does, and whose choice it is. Title, subtitle,
+-- tell-me tick, button labels and the tail line are
+-- untouched, and the choice works exactly as before.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
@@ -2836,10 +2848,47 @@ local function ShowIntro(revisit)
     tile = true, tileSize = 32, edgeSize = 32,
     insets = { left = 11, right = 12, top = 12, bottom = 11 },
   })
+  -- Movable (0.2.49): the panel's own drag block, mirrored
+  -- line for line — the pop-up was the family's one fixed
+  -- surface, and Thaxtin caught it live. Clamped, so a
+  -- drag can never lose it off the screen's edge.
+  intro:SetMovable(true)
+  intro:EnableMouse(true)
+  intro:RegisterForDrag("LeftButton")
+  intro:SetScript("OnDragStart", intro.StartMoving)
+  intro:SetScript("OnDragStop", intro.StopMovingOrSizing)
   intro:SetClampedToScreen(true)
   tinsert(UISpecialFrames, "IdealMonsterObservationBankIntro")
   -- A revisit dismissed with Esc ends the revisit too.
   intro:SetScript("OnHide", function() introRevisit = false end)
+
+  -- Header plate (0.2.49, treatment A from the mock,
+  -- Thaxtin's pick): the panel's own banner plate across
+  -- the pop-up's header — IdealBanner.tga through the
+  -- same three texcoord slices at the panel's geometry
+  -- (104px caps, 52 high, 20 in from the top corners),
+  -- so the first screen a player meets wears the
+  -- family's crimson and gold. Built before the spyglass
+  -- so the glass sits on the plate, still the
+  -- centrepiece above the title.
+  local platePath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
+  local function PlateSlice(l, r)
+    local t = intro:CreateTexture(nil, "ARTWORK")
+    t:SetTexture(platePath)
+    t:SetTexCoord(l, r, 0, 1)
+    t:SetHeight(52)
+    return t
+  end
+  local pLeft = PlateSlice(0, 0.125)
+  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -8)
+  pLeft:SetWidth(104)
+  local pRight = PlateSlice(0.875, 1)
+  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -8)
+  pRight:SetWidth(104)
+  local pCenter = PlateSlice(0.125, 0.875)
+  pCenter:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
+  pCenter:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
+  intro.plateSlices = { left = pLeft, center = pCenter, right = pRight }
 
   local glass = intro:CreateTexture(nil, "ARTWORK")
   glass:SetSize(44, 44)
@@ -2862,22 +2911,17 @@ local function ShowIntro(revisit)
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
-  -- Wording settled with Jason in voice, 2026-12-14: observes (not
-  -- just fights — mouseover collects too), "whether they cast" (not
-  -- what — names are secret here), no sentence said twice, and the
-  -- gold/items line cut as a repeat of the broader line above it.
+  -- The short wording (0.2.49, Thaxtin's text cut — a
+  -- notification, not a tutorial; it supersedes the
+  -- 2026-12-14 wording on his word): three beats only.
+  -- The old fourth beat ("Collecting is always on — that
+  -- is your own IMOB bank...") folds into the third beat
+  -- here, so its separate fontstring is gone and the
+  -- tell-me tick below anchors to the body itself.
   body:SetText(
-    "IMOB watches the mobs you observe, whether you fight them or mouse over them, and remembers whether they cast, what they drop, if they run, and where they live.\n\n" ..
-    "That goes into your IMOB bank, and your mob tooltips can use it before the next fight.\n\n" ..
-    "Turn on sharing and your IMOB bank grows much faster. You swap deposits with other players in your group and guild, so you can know a mob before you have ever met it.\n\n" ..
-    "IMOB collects mob facts only. It never collects anything about you or your character.")
-
-  local tail = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  tail:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -10)
-  tail:SetWidth(420)
-  tail:SetJustifyH("LEFT")
-  tail:SetTextColor(0.92, 0.90, 0.84)
-  tail:SetText("Collecting is always on — that is your own IMOB bank. Sharing is your choice, and you can change it any time from the spyglass button by your minimap.")
+    "IMOB remembers the mobs you meet — what they cast, what they drop, where they live — and puts it on your tooltips before the next fight.\n\n" ..
+    "Sharing swaps those deposits with your group and guild, so your bank grows much faster — you can know a mob before you've ever met it.\n\n" ..
+    "IMOB collects mob facts only, never anything about you or your character. Collecting is always on. Sharing is your choice.")
 
   -- The tell-me tick rides the sharing choice (0.2.47,
   -- defaults talk): asked here, under the choice it belongs
@@ -2886,7 +2930,7 @@ local function ShowIntro(revisit)
   -- unticked. Share applies it, Private leaves it off.
   local tellCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
   tellCheck:SetSize(22, 22)
-  tellCheck:SetPoint("TOPLEFT", tail, "BOTTOMLEFT", 0, -12)
+  tellCheck:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -12)
   local tellLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   tellLabel:SetPoint("LEFT", tellCheck, "RIGHT", 2, 0)
   tellLabel:SetText("Tell me in chat when my IMOB bank grows from sharing")
@@ -2899,6 +2943,8 @@ local function ShowIntro(revisit)
     tellCheck:SetChecked(DB.settings.shareChatLine and true or false)
   end
 
+  -- Both buttons are the house kit — HouseButton, the
+  -- panel's own button construction — labels verbatim.
   local shareBtn = HouseButton(intro, "Share my deposits", 170)
   shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
   shareBtn:SetScript("OnClick", function()
