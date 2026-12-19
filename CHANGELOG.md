@@ -1,5 +1,31 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.45 — 2026-12-19
+
+The family scrollbar build — Thaxtin's nitpick, with all
+three panels side by side on his screen: with the arrows
+gone (0.2.43/0.2.44), IMOB's bar still read chunky stock
+next to the family's slim plain bars:
+
+- The family recipe, read at source from IRS's
+  MakeScrollList: a bare slider, 10 wide, no track
+  texture, its thumb a plain WHITE8X8 tinted dim gold
+  (0.55, 0.48, 0.3). IMOB's template bar now wears that
+  skin on all four scrolls (What's New, About, the Bank
+  name list and the Bank fact pane).
+- SkinScrollBar rides inside PlainScrollBar, so the skin
+  is reasserted at the same creation and refresh sites
+  as the arrow hide: the bar is narrowed to 10 with its
+  right edge held where the template put it, the thumb
+  is swapped for the family's (inheriting the stock
+  thumb's anchors, so the template's own thumb placement
+  keeps working), and every other texture region on the
+  bar — the stock track look — is hidden. Every access
+  is guarded; an unexpected shape is a no-op.
+- Nothing else moves: the arrows stay hidden, the bars
+  still hide when the content fits whole, and wheel and
+  drag are untouched.
+
 ## 0.2.44 — 2026-12-19
 
 The plain scrollbar fix — 0.2.43 hid the template's arrow

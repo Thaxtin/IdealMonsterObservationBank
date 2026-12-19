@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.45", "Scrollbars wear the family face: IMOB's bars are skinned to the same recipe the rest of the family uses — slim at 10 wide, no framed track, a plain dim-gold thumb. What's New, About and both Bank scrolls all wear it; the arrows stay gone, and wheel, drag and hide-when-it-fits work exactly as before." },
   { "0.2.44", "Scrollbars stay plain: the game's scroll frame brought its arrow buttons back each time a page refreshed, so they are now hidden again at every refresh. Plain bar, no arrows, on What's New, About and both Bank scrolls — wheel and drag exactly as before." },
   { "0.2.43", "Scrollbars go plain: the arrow buttons at the ends of IMOB's scrollbars are gone. The What's New, About and Bank pages scroll on a plain bar now, like the rest of the Ideal family — the wheel, the drag and the hide-when-it-fits all work exactly as before." },
   { "0.2.42", "The Bank tab comes first: it now stands at the left of the tab row, and the panel opens on it — your bank is the first thing you see, statement fresh at the top. Options, What's New and About follow in that order." },
@@ -1834,6 +1835,116 @@ local TT_BOXES = {
   { "counts", "Sightings and kill counts" },
 }
 
+-- SkinScrollBar (0.2.45, Thaxtin's nitpick): with the arrows
+-- gone the stock bar still read chunky next to the family's
+-- slim bars. The family recipe, read at source from IRS's
+-- MakeScrollList: a bare slider, 10 wide, NO track texture,
+-- thumb "Interface\Buttons\WHITE8X8" tinted (0.55, 0.48,
+-- 0.3). Skin the template bar to that recipe: narrow it to
+-- 10 with its RIGHT edge held where the template put it,
+-- swap the thumb for the family's, and hide every other
+-- texture region the template hangs on the bar — the stock
+-- track look. Every access is guarded: an unexpected shape
+-- on this client is a no-op, never an error. The skin rides
+-- PlainScrollBar, so it is reasserted at the same creation
+-- and refresh sites as the arrow hide (0.2.43/0.2.44).
+local function SkinScrollBar(scroll, bar)
+  -- Narrow to the family's 10, holding the right edge:
+  -- left-anchored points shift right by the width given
+  -- up, centre-anchored points by half of it, and
+  -- right-anchored points already pin the edge and stay
+  -- untouched. Vertical anchors and offsets never move.
+  if type(bar.GetWidth) == "function" and type(bar.SetWidth) == "function" then
+    local w = bar:GetWidth()
+    if w and w > 10 then
+      if type(bar.GetNumPoints) == "function" and type(bar.GetPoint) == "function"
+        and type(bar.ClearAllPoints) == "function" and type(bar.SetPoint) == "function" then
+        local pts = {}
+        for i = 1, bar:GetNumPoints() do
+          pts[i] = { bar:GetPoint(i) }
+        end
+        bar:ClearAllPoints()
+        for _, p in ipairs(pts) do
+          local point, rel, relPoint, x, y = p[1], p[2], p[3], p[4] or 0, p[5] or 0
+          if point == "TOPLEFT" or point == "BOTTOMLEFT" or point == "LEFT" then
+            x = x + (w - 10)
+          elseif point == "CENTER" or point == "TOP" or point == "BOTTOM" then
+            x = x + (w - 10) / 2
+          end
+          bar:SetPoint(point, rel, relPoint, x, y)
+        end
+      end
+      bar:SetWidth(10)
+    end
+  end
+  -- The family's thumb, created once per bar: WHITE8X8
+  -- tinted dim gold. It inherits the stock thumb's anchor
+  -- points before the swap, so the template's own thumb
+  -- placement keeps working — and the 0.2.43 re-anchor in
+  -- PlainScrollBar still runs on it afterwards. Its height
+  -- stays the template's own (a scrollbar thumb is sized
+  -- by its content); the family's fixed 36 belongs to
+  -- IRS's hand-rolled row list, not to a scroll child.
+  local thumb = bar._imobThumb
+  if not thumb and type(bar.CreateTexture) == "function"
+    and type(bar.SetThumbTexture) == "function" then
+    thumb = bar:CreateTexture(nil, "OVERLAY")
+    if thumb then
+      thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+      if type(thumb.SetVertexColor) == "function" then
+        thumb:SetVertexColor(0.55, 0.48, 0.3)
+      end
+      thumb:SetSize(10, 36)
+      if type(bar.GetThumbTexture) == "function"
+        and type(thumb.SetPoint) == "function" then
+        local old = bar:GetThumbTexture()
+        if old and old ~= thumb and type(old.GetNumPoints) == "function" then
+          for i = 1, old:GetNumPoints() do
+            thumb:SetPoint(old:GetPoint(i))
+          end
+        end
+      end
+      bar._imobThumb = thumb
+    end
+  end
+  if thumb and type(bar.SetThumbTexture) == "function" then
+    if type(bar.GetThumbTexture) ~= "function" or bar:GetThumbTexture() ~= thumb then
+      bar:SetThumbTexture(thumb)
+    end
+    if type(thumb.SetTexture) == "function" then
+      thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+    end
+    if type(thumb.SetVertexColor) == "function" then
+      thumb:SetVertexColor(0.55, 0.48, 0.3)
+    end
+    if type(thumb.Show) == "function" then thumb:Show() end
+  end
+  -- No track: hide every texture region on the bar that is
+  -- not the thumb — the stock track and the retired stock
+  -- thumb both live there — and any texture on a Track
+  -- child, if this template carries one.
+  if type(bar.GetRegions) == "function" then
+    for _, region in ipairs({ bar:GetRegions() }) do
+      if region and region ~= thumb
+        and type(region.GetObjectType) == "function"
+        and region:GetObjectType() == "Texture"
+        and type(region.Hide) == "function" then
+        region:Hide()
+      end
+    end
+  end
+  local track = bar.Track
+  if track and type(track.GetRegions) == "function" then
+    for _, region in ipairs({ track:GetRegions() }) do
+      if region and type(region.GetObjectType) == "function"
+        and region:GetObjectType() == "Texture"
+        and type(region.Hide) == "function" then
+        region:Hide()
+      end
+    end
+  end
+end
+
 -- PlainScrollBar (0.2.43, Thaxtin's live catch): the stock
 -- UIPanelScrollFrameTemplate scrollbar carries Blizzard's up
 -- and down arrow buttons, and no other Ideal addon shows
@@ -1851,6 +1962,9 @@ local TT_BOXES = {
 -- and RefreshBankList each call PlainScrollBar where they
 -- show or hide their bar. No timers, no polling; wheel and
 -- drag are the template's own and do not move.
+-- 0.2.45: PlainScrollBar also skins the bar to the family's
+-- recipe (SkinScrollBar above) in the same breath, so the
+-- slim plain look is reasserted at the same sites.
 local function PlainScrollBar(scroll)
   local bar = scroll and scroll.ScrollBar
   if not bar then return end
@@ -1869,6 +1983,7 @@ local function PlainScrollBar(scroll)
   end
   if up then up:Hide() end
   if down then down:Hide() end
+  SkinScrollBar(scroll, bar) -- 0.2.45: the family's skin, same reassert
   -- Reclaim the track the buttons reserved — but only where
   -- the thumb actually hangs off a button. If the thumb is
   -- anchored to the bar itself, the geometry is already
