@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.26", "The header rides higher: the title and subtitle now sit the way IOPEN's do — the title centred on the banner with no extra box height pushing the subtitle down, so the pair reads as one block in the middle of the plate." },
   { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
   { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
   { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
-  { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1743,21 +1743,21 @@ local function CreatePanel()
   local titleVersion = GetVersion()
   title:SetText(titleVersion and ("Ideal Monster Observation Bank  v" .. titleVersion) or "Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (IDLE/IRS)
-  -- Title anchored TOP (0, -17) — the SOP §5 / twins' anchor —
-  -- and FITTED to the panel the IOPEN way (IGUI 0.1.5's live
-  -- catch: a full-name title at 20pt ran wider than its panel):
-  -- measure the rendered string and step the size down to a
-  -- floor of 13 until it fits the plate span with margin; re-fit
-  -- on every show, because the creation-pass measurement can
-  -- read narrow and the version string changes the length.
-  -- Height is 1.4x the point size so the Cinzel capitals are
-  -- never flattened. (0.2.13–0.2.24 centre-anchored the title at
-  -- -34 instead: the inflated box pushed the subtitle to the
-  -- plate's bottom edge, where it sat on the pinstripe and read
-  -- as unreadable — Thaxtin's live catch on 0.2.24. The twins'
-  -- TOP anchor keeps the title + subtitle block inside the
-  -- plate's field.)
-  title:SetPoint("TOP", panel, "TOP", 0, -17)
+  -- Title on IOPEN's exact construction (mirrored 0.2.26 at
+  -- Thaxtin's direction, from his side-by-side screenshot):
+  -- CENTRE anchor (0, -34), the fit loop shrinking the FONT
+  -- only, and NO explicit box height — the string's box stays
+  -- its natural line height, so the subtitle hangs tight under
+  -- the title glyphs and the pair sits centred on the plate.
+  -- The fit is re-run on every show, because the creation-pass
+  -- measurement can read narrow and the version string changes
+  -- the length. History: 0.2.13–0.2.24 paired the centre anchor
+  -- with a 1.4x box height, which pushed the subtitle onto the
+  -- plate's bottom pinstripe (unreadable — his catch); 0.2.25
+  -- moved to the SOP TOP anchor but kept the tall box, and the
+  -- block still sat lower than IOPEN's. The fault was the box
+  -- height all along, not the anchor.
+  title:SetPoint("CENTER", panel, "TOP", 0, -34)
   local TITLE_MAX_W = 560 - 40 - 16 -- plate span (20px margins) less a small margin (IOPEN's formula)
   local TITLE_FLOOR = 13
   local function FitTitle()
@@ -1770,7 +1770,6 @@ local function CreatePanel()
         break
       end
     end
-    title:SetHeight(size * 1.4)
     panel.titleSize = size
   end
   panel.title = title
