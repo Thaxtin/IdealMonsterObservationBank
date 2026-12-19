@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.25", "Three heading fixes from a live look: the little gold diamond before YOUR IMOB BANK STATEMENT was drawn with a character this client's fonts do not carry, so it showed as a square — it is now a real diamond, drawn the way IRS draws its own. The 'What the mob tooltip shows' heading gets the same IRS-style separator: diamond, gold caps, and the hairline rule. And the subtitle under the title sat too low, on the banner's edge — the title now rides the family's anchor, so the subtitle sits on the banner where it can be read." },
   { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
   { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
-  { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -1743,16 +1743,21 @@ local function CreatePanel()
   local titleVersion = GetVersion()
   title:SetText(titleVersion and ("Ideal Monster Observation Bank  v" .. titleVersion) or "Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (IDLE/IRS)
-  -- Title centred on the banner plate (the plate spans -8..-60, so
-  -- its centre is -34 — the IGUI/IOPEN anchor) and FITTED to the
-  -- panel the IOPEN way (IGUI 0.1.5's live catch: a full-name title
-  -- at 20pt ran wider than its panel): measure the rendered string
-  -- and step the size down to a floor of 13 until it fits the plate
-  -- span with margin; re-fit on every show, because the creation-
-  -- pass measurement can read narrow and the version string changes
-  -- the length. Height is 1.4x the point size so the Cinzel
-  -- capitals are never flattened.
-  title:SetPoint("CENTER", panel, "TOP", 0, -34)
+  -- Title anchored TOP (0, -17) — the SOP §5 / twins' anchor —
+  -- and FITTED to the panel the IOPEN way (IGUI 0.1.5's live
+  -- catch: a full-name title at 20pt ran wider than its panel):
+  -- measure the rendered string and step the size down to a
+  -- floor of 13 until it fits the plate span with margin; re-fit
+  -- on every show, because the creation-pass measurement can
+  -- read narrow and the version string changes the length.
+  -- Height is 1.4x the point size so the Cinzel capitals are
+  -- never flattened. (0.2.13–0.2.24 centre-anchored the title at
+  -- -34 instead: the inflated box pushed the subtitle to the
+  -- plate's bottom edge, where it sat on the pinstripe and read
+  -- as unreadable — Thaxtin's live catch on 0.2.24. The twins'
+  -- TOP anchor keeps the title + subtitle block inside the
+  -- plate's field.)
+  title:SetPoint("TOP", panel, "TOP", 0, -17)
   local TITLE_MAX_W = 560 - 40 - 16 -- plate span (20px margins) less a small margin (IOPEN's formula)
   local TITLE_FLOOR = 13
   local function FitTitle()
@@ -1821,16 +1826,22 @@ local function CreatePanel()
   stmtCard:SetPoint("TOPLEFT", 2, 0)
   stmtCard:SetSize(512, 104)
   HouseBackdrop(stmtCard, 0.26, 0.05, 0.04, HOUSE_EDGE)
-  local stmtDiamond = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmtDiamond:SetPoint("TOPLEFT", 12, -10)
-  stmtDiamond:SetText("◆")
-  stmtDiamond:SetTextColor(1, 0.83, 0)
+  -- The diamond is a TEXTURE — a square rotated 45°, IRS's
+  -- MakeSectionHeader construction read at source. The diamond
+  -- GLYPH is NOT in this client's fonts: 0.2.23 shipped it as a
+  -- fontstring and Thaxtin's live screenshot showed the missing-
+  -- glyph square (his catch, 2026-12-19). Never a glyph again.
+  local stmtDiamond = stmtCard:CreateTexture(nil, "ARTWORK")
+  stmtDiamond:SetSize(7, 7)
+  stmtDiamond:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 12, -13)
+  stmtDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+  stmtDiamond:SetRotation(math.pi / 4)
   local stmtTitle = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  stmtTitle:SetPoint("LEFT", stmtDiamond, "RIGHT", 6, 0)
+  stmtTitle:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 25, -10)
   stmtTitle:SetText("YOUR IMOB BANK STATEMENT")
   stmtTitle:SetTextColor(1, 0.83, 0)
   local stmtRule = stmtCard:CreateTexture(nil, "ARTWORK")
-  stmtRule:SetColorTexture(0.54, 0.43, 0.18, 1)
+  stmtRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
   stmtRule:SetHeight(1)
   stmtRule:SetPoint("LEFT", stmtTitle, "RIGHT", 10, 0)
   stmtRule:SetPoint("RIGHT", stmtCard, "RIGHT", -12, 0)
@@ -1891,10 +1902,24 @@ local function CreatePanel()
       ApplyMinimapVisibility()
     end)
 
+  -- Section heading on the IRS separator pattern (0.2.25,
+  -- Thaxtin's direction from his IRS screenshot): rotated-square
+  -- diamond texture, caps title in landmark gold, hairline rule
+  -- running right at 0.35 alpha.
+  local ttDiamond = opts:CreateTexture(nil, "ARTWORK")
+  ttDiamond:SetSize(7, 7)
+  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -203)
+  ttDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+  ttDiamond:SetRotation(math.pi / 4)
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 2, -198)
-  ttHead:SetText("What the mob tooltip shows:")
+  ttHead:SetPoint("TOPLEFT", 17, -198)
+  ttHead:SetText("WHAT THE MOB TOOLTIP SHOWS")
   ttHead:SetTextColor(1, 0.83, 0)
+  local ttRule = opts:CreateTexture(nil, "ARTWORK")
+  ttRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
+  ttRule:SetHeight(1)
+  ttRule:SetPoint("LEFT", ttHead, "RIGHT", 10, 0)
+  ttRule:SetPoint("RIGHT", opts, "RIGHT", -4, 0)
   for i, item in ipairs(TT_BOXES) do
     local key = item[1]
     local col = (i <= 9) and 2 or 268
