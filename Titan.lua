@@ -49,16 +49,59 @@ function NS.RefreshTitan()
   end
 end
 
+-- The family category (0.2.17; rule filed 2026-12-19, proven on
+-- IGOLD 0.3.3/0.3.8): every Ideal plugin lives under a custom Titan
+-- category named "Ideal". Two INDEPENDENT guarded inserts, each
+-- insert-only-if-absent, never coupled to one guard — the pilot's
+-- first failure was a coupled guard reading the display list as a
+-- bare global (it is a field of Titan's AceLocale locale table).
+-- Mirrors IGOLD's shipped EnsureIdealCategory.
+local function EnsureIdealCategory()
+  -- (a) The internal category list: a plain Titan global.
+  local cats = TITAN_PANEL_BUTTONS_PLUGIN_CATEGORY
+  if type(cats) == "table" then
+    local present = false
+    for _, c in ipairs(cats) do
+      if c == "Ideal" then present = true break end
+    end
+    if not present then table.insert(cats, "Ideal") end
+  end
+  -- (b) The display list: a field of Titan's AceLocale locale
+  -- table, reached by Titan's documented route. LibStub on this
+  -- client is a callable table, so the lookup goes through pcall;
+  -- silent (true) so a missing AceLocale yields nil, not an error.
+  -- NB: _G.TITAN_ID is Titan Panel's own global — this file's local
+  -- TITAN_ID is IMOB's plugin id and must never be passed here.
+  if LibStub then
+    local ok, AceLocale = pcall(LibStub, "AceLocale-3.0", true)
+    if ok and AceLocale and type(AceLocale.GetLocale) == "function" then
+      local okLocale, locale = pcall(AceLocale.GetLocale, AceLocale,
+        _G.TITAN_ID or "Titan", true)
+      if okLocale and type(locale) == "table" then
+        local menu = locale["TITAN_PANEL_MENU_CATEGORIES"]
+        if type(menu) == "table" then
+          local present = false
+          for _, c in ipairs(menu) do
+            if c == "Ideal" then present = true break end
+          end
+          if not present then table.insert(menu, "Ideal") end
+        end
+      end
+    end
+  end
+end
+
 local function CreateTitanButton()
   if titanButton then return end
   if type(TitanPanelButton_UpdateButton) ~= "function" then return end
+  EnsureIdealCategory()
   local ok = pcall(function()
     local f = CreateFrame("Frame", nil, UIParent)
     local btn = CreateFrame("Button", "TitanPanel" .. TITAN_ID .. "Button", f, "TitanPanelComboTemplate")
     btn:SetFrameStrata("FULLSCREEN")
     btn.registry = {
       id = TITAN_ID,
-      category = "Information",
+      category = "Ideal",
       version = NS.GetVersion(),
       menuText = "Ideal Monster Observation Bank",
       tooltipTitle = "IMOB v" .. NS.GetVersion(),

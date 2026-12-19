@@ -147,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
   { "0.2.16", "The ghost behind the panel is the family's line-drawn mark now — the coloured seal it replaced was showing through as a faint red square instead of a ghost. The tabs and the close button also light up under your mouse now, like the panel's other buttons." },
   { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
@@ -159,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
   { "0.2.6", "Three tightenings. The first-run screen now says what IMOB actually does, in plainer words — it watches mobs you observe, fighting or mousing over, and remembers whether they cast. Warning lines in the tooltip are dressed to be noticed — * RUNS *, * CALLS FOR HELP *, * ENRAGES * — and a coin average joins the drops. Under the hood, IMOB's tooltip lines now come through one guarded door only, so nothing IMOB does can disturb another addon's tooltip work." },
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
-  { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -703,6 +703,24 @@ end
 -- settled defaults — ON means "would change what the player does in
 -- the next ten seconds".
 -- ------------------------------------------------------------------
+-- Money drops bank as coin strings ("1 Silver 60 Copper") keyed by
+-- count. A key counts as money only if it is nothing but digits,
+-- spaces and the three coin words — an item like "Silver Bar" never
+-- parses (0.2.6's strict test, now shared): returns the pile's
+-- copper value, or nil for a real item. Whitespace-variant duplicate
+-- keys parse to the same copper, so they fold together wherever
+-- money is summed or filtered.
+local function MoneyKeyCopper(key)
+  if type(key) ~= "string" then return nil end
+  local g = tonumber(key:match("(%d+)%s*Gold")) or 0
+  local s = tonumber(key:match("(%d+)%s*Silver")) or 0
+  local c = tonumber(key:match("(%d+)%s*Copper")) or 0
+  if (g + s + c) == 0 then return nil end
+  local rest = key:gsub("%d+%s*Gold", ""):gsub("%d+%s*Silver", ""):gsub("%d+%s*Copper", "")
+  if not rest:match("^[%s\n]*$") then return nil end
+  return (g * 10000) + (s * 100) + c
+end
+
 local function AddBankLines(tooltip, unit)
   if not unit or not UnitExists(unit) then return end
   if UnitIsPlayer and UnitIsPlayer(unit) then return end
@@ -737,6 +755,29 @@ local function AddBankLines(tooltip, unit)
   -- Jason's screenshot showed Levels seen's "32-33" printed over
   -- the wrapped Drops text (2026-12-13). Full-width lines wrap
   -- cleanly; short values keep the two-column look.
+  -- Warning lines are dressed loudly (0.2.6, Jason's direction after
+  -- the MobInfo2 display study): asterisk markers, MI2's *RUNS* idea
+  -- on our own lines — a warning skimmed past is a warning wasted.
+  -- They lead the block, directly under the header (0.2.17, the
+  -- gallery study): MI2 puts its loudest facts on the tooltip's own
+  -- line 2, which our append-only rule bars — the top of our own
+  -- block is the loudest slot we own, so the warnings live there,
+  -- above Health, Fights and Casts.
+  if tt.runs and rec.flags.runs then
+    tooltip:AddLine("* RUNS at low health *", 1, 0.45, 0.35)
+  end
+  if tt.help and rec.flags.help then
+    tooltip:AddLine("* CALLS FOR HELP *", 1, 0.45, 0.35)
+  end
+  -- split in 0.2.4: enrage is learnable (the emote wire); self-heal
+  -- lost its last feeder with the spell names in 0.2.3, so each
+  -- fact carries its own tick and its own honest panel label.
+  if (tt.healEnrage and rec.flags.selfHeal) or (tt.enrage and rec.flags.enrage) then
+    local parts = {}
+    if tt.healEnrage and rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
+    if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "* ENRAGES *" end
+    tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
+  end
   if tt.health and rec.hpMax then
     tooltip:AddDoubleLine("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
@@ -761,24 +802,6 @@ local function AddBankLines(tooltip, unit)
       tooltip:AddLine("Casts spells", 0.85, 0.9, 1)
     end
   end
-  -- Warning lines are dressed loudly (0.2.6, Jason's direction after
-  -- the MobInfo2 display study): asterisk markers, MI2's *RUNS* idea
-  -- on our own lines — a warning skimmed past is a warning wasted.
-  if tt.runs and rec.flags.runs then
-    tooltip:AddLine("* RUNS at low health *", 1, 0.45, 0.35)
-  end
-  if tt.help and rec.flags.help then
-    tooltip:AddLine("* CALLS FOR HELP *", 1, 0.45, 0.35)
-  end
-  -- split in 0.2.4: enrage is learnable (the emote wire); self-heal
-  -- lost its last feeder with the spell names in 0.2.3, so each
-  -- fact carries its own tick and its own honest panel label.
-  if (tt.healEnrage and rec.flags.selfHeal) or (tt.enrage and rec.flags.enrage) then
-    local parts = {}
-    if tt.healEnrage and rec.flags.selfHeal then parts[#parts + 1] = "Heals itself" end
-    if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "* ENRAGES *" end
-    tooltip:AddLine(table.concat(parts, " · "), 1, 0.6, 0.3)
-  end
   if tt.immune and (rec.flags.immStun or rec.flags.immFear) then
     local parts = {}
     if rec.flags.immStun then parts[#parts + 1] = "stun" end
@@ -786,32 +809,42 @@ local function AddBankLines(tooltip, unit)
     tooltip:AddLine("Immune to " .. table.concat(parts, " and "), 0.75, 0.85, 1)
   end
   if tt.drops then
-    local drops = SortedKeysByCount(rec.drops, 3)
-    if #drops > 0 then
+    -- Tooltip tidy (0.2.17, settled with Thaxtin against MobInfo2's
+    -- block): items only — coin piles are not items, and they have
+    -- their own average line below; the old line listed them raw,
+    -- wrapped into a paragraph blob, and set the whole tooltip's
+    -- width. Most-seen first, at most four named, the rest counted.
+    -- One line, never wrapped.
+    local all = SortedKeysByCount(rec.drops)
+    local items = {}
+    for _, item in ipairs(all) do
+      if not MoneyKeyCopper(item) then items[#items + 1] = item end
+    end
+    if #items > 0 then
       local parts = {}
-      for _, item in ipairs(drops) do
-        parts[#parts + 1] = item .. " x" .. (rec.drops[item] or 1)
+      local shown = math.min(#items, 4)
+      for i = 1, shown do
+        -- Long names trimmed (0.2.17, gallery study; MI2 cuts at
+        -- 35): four full-length names could still set the width.
+        local itemName = items[i]
+        if #itemName > 30 then itemName = itemName:sub(1, 27) .. "..." end
+        parts[#parts + 1] = itemName .. " x" .. (rec.drops[items[i]] or 1)
       end
-      tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8, true)
+      if #items > shown then
+        parts[#parts + 1] = "+" .. (#items - shown) .. " more"
+      end
+      tooltip:AddLine("Drops seen: " .. table.concat(parts, ", "), 0.8, 1, 0.8)
     end
     -- Average coin (0.2.6, the one borrow from the MobInfo2 display
     -- study): money drops bank as coin strings ("1 Silver 60 Copper")
     -- keyed by count, so the average is computable from the bank
-    -- itself. A key counts as money only if it is nothing but digits,
-    -- spaces and the three coin words — an item like "Silver Bar"
-    -- never parses. The whitespace-variant duplicate keys the bank
-    -- carries parse to the same copper and fold together here.
+    -- itself, via MoneyKeyCopper.
     local coinTotal, coinLoots = 0, 0
     for key, count in pairs(rec.drops) do
-      if type(key) == "string" then
-        local g = tonumber(key:match("(%d+)%s*Gold")) or 0
-        local s = tonumber(key:match("(%d+)%s*Silver")) or 0
-        local c = tonumber(key:match("(%d+)%s*Copper")) or 0
-        local rest = key:gsub("%d+%s*Gold", ""):gsub("%d+%s*Silver", ""):gsub("%d+%s*Copper", "")
-        if (g + s + c) > 0 and rest:match("^[%s\n]*$") then
-          coinTotal = coinTotal + ((g * 10000) + (s * 100) + c) * (count or 1)
-          coinLoots = coinLoots + (count or 1)
-        end
+      local copper = MoneyKeyCopper(key)
+      if copper then
+        coinTotal = coinTotal + copper * (count or 1)
+        coinLoots = coinLoots + (count or 1)
       end
     end
     if coinLoots > 0 then
@@ -848,9 +881,15 @@ local function AddBankLines(tooltip, unit)
     tooltip:AddDoubleLine("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.zones then
-    local zones = SortedSetKeys(rec.zones, 4)
+    -- Two zones named, the rest counted (0.2.17, gallery study):
+    -- zone names are the widest value this block renders, and the
+    -- non-wrapping right column must stay short (MI2 shows one).
+    local zones = SortedSetKeys(rec.zones)
     if #zones > 0 then
-      tooltip:AddLine("Seen in: " .. table.concat(zones, ", "), 1, 1, 1, true)
+      local text = zones[1]
+      if zones[2] then text = text .. ", " .. zones[2] end
+      if #zones > 2 then text = text .. ", +" .. (#zones - 2) .. " more" end
+      tooltip:AddDoubleLine("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
   if tt.counts then
