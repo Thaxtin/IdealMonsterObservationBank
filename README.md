@@ -1,6 +1,6 @@
 # Ideal Monster Observation Bank
 
-**Status:** unpublished test build — current build 0.2.33 — private repo only, not listed on CurseForge or Wago. **Holding pen:** worldwide bank upload (parked by decision); judging the collection test in numbers (parked).
+**Status:** unpublished test build — current build 0.2.34 — private repo only, not listed on CurseForge or Wago. **Holding pen:** worldwide bank upload (parked by decision); judging the collection test in numbers (parked).
 
 Ideal Monster Observation Bank — quietly learns the truth about WoW Forever mobs: what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips.
 

@@ -73,7 +73,7 @@ local TT_DEFAULTS = {
   xp = true,          -- XP per kill and kills to level (0.2.19, rows 10/11)
   zones = false,      -- all zones seen
   diet = false,       -- what a tameable eats
-  counts = false,     -- sightings / kill counts
+  counts = true,      -- sightings / kill counts (ships ON — Thaxtin's defaults ruling, 2026-12-19)
 }
 
 local function EnsureDB()
@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.34", "The counts line now ships on: a fresh install shows 'Seen · Killed · yours · Looted' at the foot of the tooltip with no setup at all. (If you had it off by choice, your setting is untouched — this changes the starting point for new players only.)" },
   { "0.2.33", "The Fights line is gone — everything fights, so it said nothing. In its place, a Kind line says what the mob actually is: 'Beast · Carrion Bird', 'Humanoid · Elite'. Whether it casts spells keeps its own line, the one that changes how you play. The family that arrived yesterday rides the Kind line now instead of standing alone." },
   { "0.2.32", "Beasts now show their family on the tooltip — Carrion Bird, Wolf, Raptor — a fact the bank has collected all along without ever showing it. And tameable is banked both ways now: when a hunter's Beast Lore has actually checked, the tooltip can say 'Not tameable' as plainly as 'Tameable', instead of leaving silence to guess at." },
   { "0.2.31", "The Fights line no longer tacks the game's class label onto the end ('Spellcaster · WARRIOR'). A beast is a beast, not a class — the label read as a second fighting style and meant nothing. The bank still notes the class; the tooltip just doesn't show it." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
   { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
-  { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
 }
 
 -- One chat line on the first login after an update, once per

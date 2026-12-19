@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.34
+Defaults rulings applied (Thaxtin, via the defaults talk in HQ, 2026-12-19): the counts tick now ships ON, so a fresh player sees the sightings/kills line — including the "yours N" own-kills — with zero setup; existing players' choices are untouched (defaults only fill unset values). Diet stays OFF, his reasoning recorded: what a beast eats only applies to hunters. The filed defaults list is updated in the same build, per the defaults rule. Suite pins both halves of the ruling. The test log stays (test vehicle).
+
 ## 0.2.33
 What it is, instead of how it fights (Thaxtin's direction from live play, picked from the two-treatment mock shown in the IMOB chat, 2026-12-19). The Fights line is retired: everything fights, its only reachable label (Spellcaster) duplicated the "Casts spells" line, and melee/ranged have been unbankable on this client since the 0.2.3 census. In its place a Kind line — creature type, family when banked, and the rare/elite classification riders that used to ride Fights — all facts banked at plain sighting. The family line added in 0.2.32 folds into Kind (one identity line, not two). "Casts spells" stands alone as the behaviour fact. StyleLabel is deleted; the styles set still banks (its cast flag feeds Casts spells, and the wire is unchanged). The style tick is replaced by a kind tick, default on; existing settings pick it up from defaults automatically. The test log stays (test vehicle).
 
