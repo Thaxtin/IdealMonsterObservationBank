@@ -147,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
   { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
@@ -159,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
   { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
-  { "0.1.4", "Bug fix: your IMOB bank and your tick-box choices now save properly. They were being lost every logout and reload — the game was writing an empty save file while your session ran on a different table. IMOB now holds onto the game's own save table, the way the rest of the family does." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -347,7 +347,15 @@ local function PlainString(v)
   -- (0.2.1 had the empty check first and threw on exactly that —
   -- Jason's live BugGrabber, 2026-12-13).
   if issecretvalue and issecretvalue(v) then LogNote("secret-string") return nil end
-  if v == "" then return nil end
+  -- The empty check itself compares, and a comparison can throw on
+  -- a protected string the check above did not flag (Carol's bank
+  -- log, 2026-12-19: error-tooltip x410 raised at this line, each
+  -- one contained by the tooltip handler's pcall but costing that
+  -- tooltip its IMOB lines). The comparison runs protected now:
+  -- a throw means the value is protected — skip it, same contract.
+  local okEmpty, isEmpty = pcall(function() return v == "" end)
+  if not okEmpty then LogNote("secret-string") return nil end
+  if isEmpty then return nil end
   return v
 end
 
