@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.43", "Scrollbars go plain: the arrow buttons at the ends of IMOB's scrollbars are gone. The What's New, About and Bank pages scroll on a plain bar now, like the rest of the Ideal family — the wheel, the drag and the hide-when-it-fits all work exactly as before." },
   { "0.2.42", "The Bank tab comes first: it now stands at the left of the tab row, and the panel opens on it — your bank is the first thing you see, statement fresh at the top. Options, What's New and About follow in that order." },
   { "0.2.41", "The bank statement moves house: it now heads the Bank tab, above the search, the name list and the fact pane — the numbers on top of the bank they describe. Where it sat on the Options page, a GENERAL SETTINGS heading now stands over the sharing and button ticks." },
   { "0.2.40", "Two Bank tab fixes from live use: the fact pane steps right, clear of the name list's scrollbar, so its text no longer crowds the list; and the pane now follows the search — when the mob you were reading is filtered out, the pane moves to the first mob the search leaves standing instead of showing the old one." },
@@ -1832,6 +1833,55 @@ local TT_BOXES = {
   { "counts", "Sightings and kill counts" },
 }
 
+-- PlainScrollBar (0.2.43, Thaxtin's live catch): the stock
+-- UIPanelScrollFrameTemplate scrollbar carries Blizzard's up
+-- and down arrow buttons, and no other Ideal addon shows
+-- them — IRS's MakeScrollList and IDLE's bar are hand-rolled
+-- plain sliders. Hide both buttons on every IMOB scroll bar
+-- so the bars read plain like the family's. Each button's
+-- own hidden flag persists across the bar's Hide/Show
+-- cycles, so the hide-when-fits logic at each site is
+-- untouched; wheel and drag are the template's own and do
+-- not move.
+local function PlainScrollBar(scroll)
+  local bar = scroll and scroll.ScrollBar
+  if not bar then return end
+  local up, down = bar.ScrollUpButton, bar.ScrollDownButton
+  if not (up and down) and type(bar.GetChildren) == "function" then
+    -- Fallback: find the buttons among the bar's children by
+    -- name (the template names them $parentScrollUpButton /
+    -- $parentScrollDownButton).
+    for _, child in ipairs({ bar:GetChildren() }) do
+      local name = type(child.GetName) == "function" and child:GetName() or nil
+      if name then
+        if not up and name:find("ScrollUpButton", 1, true) then up = child end
+        if not down and name:find("ScrollDownButton", 1, true) then down = child end
+      end
+    end
+  end
+  if up then up:Hide() end
+  if down then down:Hide() end
+  -- Reclaim the track the buttons reserved — but only where
+  -- the thumb actually hangs off a button. If the thumb is
+  -- anchored to the bar itself, the geometry is already
+  -- whole and stays exactly as the template made it.
+  if up and down and type(bar.GetThumbTexture) == "function" then
+    local thumb = bar:GetThumbTexture()
+    if thumb and type(thumb.GetNumPoints) == "function" then
+      local anchored = false
+      for i = 1, thumb:GetNumPoints() do
+        local _, rel = thumb:GetPoint(i)
+        if rel == up or rel == down then anchored = true break end
+      end
+      if anchored then
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+        thumb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+      end
+    end
+  end
+end
+
 local function CreatePanel()
   if panel then return panel end
   panel = CreateFrame("Frame", "IdealMonsterObservationBankPanel", UIParent, "BackdropTemplate")
@@ -2085,6 +2135,7 @@ local function CreatePanel()
   local newsScroll = CreateFrame("ScrollFrame", nil, news, "UIPanelScrollFrameTemplate")
   newsScroll:SetPoint("TOPLEFT", news, "TOPLEFT", 4, -4)
   newsScroll:SetPoint("BOTTOMRIGHT", news, "BOTTOMRIGHT", -28, 4)
+  PlainScrollBar(newsScroll)
   local newsChild = CreateFrame("Frame", nil, newsScroll)
   newsChild:SetSize(480, 1)
   newsScroll:SetScrollChild(newsChild)
@@ -2134,6 +2185,7 @@ local function CreatePanel()
   local abScroll = CreateFrame("ScrollFrame", nil, about, "UIPanelScrollFrameTemplate")
   abScroll:SetPoint("TOPLEFT", about, "TOPLEFT", 4, -4)
   abScroll:SetPoint("BOTTOMRIGHT", about, "BOTTOMRIGHT", -28, 4)
+  PlainScrollBar(abScroll)
   local abChild = CreateFrame("Frame", nil, abScroll)
   abChild:SetSize(480, 1)
   abScroll:SetScrollChild(abChild)
@@ -2288,6 +2340,7 @@ local function CreatePanel()
   bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -144)
   bankList:SetPoint("BOTTOMLEFT", bank, "BOTTOMLEFT", 4, 4)
   bankList:SetWidth(196)
+  PlainScrollBar(bankList)
   local bankListChild = CreateFrame("Frame", nil, bankList)
   bankListChild:SetSize(172, 1)
   bankList:SetScrollChild(bankListChild)
@@ -2351,6 +2404,7 @@ local function CreatePanel()
   local bankFacts = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
   bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -144)
   bankFacts:SetPoint("BOTTOMRIGHT", bank, "BOTTOMRIGHT", -28, 4)
+  PlainScrollBar(bankFacts)
   local bankFactsChild = CreateFrame("Frame", nil, bankFacts)
   bankFactsChild:SetSize(256, 1)
   bankFacts:SetScrollChild(bankFactsChild)

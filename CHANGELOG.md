@@ -1,5 +1,30 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.43 — 2026-12-19
+
+The plain scrollbar build — Thaxtin's live catch during his
+step-through, built and pushed on the fix lane the same
+evening:
+
+- IMOB's four scroll frames ride the stock
+  UIPanelScrollFrameTemplate, whose scrollbar carries
+  Blizzard's up and down arrow buttons. No other Ideal
+  addon shows them — IRS's MakeScrollList and IDLE's bar
+  are hand-rolled plain sliders — so IMOB was the family's
+  odd one out.
+- A single helper, PlainScrollBar, now runs at each of the
+  four creation sites (What's New, About, the Bank name
+  list and the Bank fact pane) and hides both arrow
+  buttons. Each button's own hidden flag persists across
+  the bar's Hide/Show cycles, so the hide-when-fits logic
+  is untouched. Where the template anchors the thumb to a
+  button, the thumb is re-anchored to the bar itself and
+  reclaims the reserved track; where it already hangs off
+  the bar, the geometry is left exactly as made.
+- Nothing else moves: mouse wheel, thumb drag, the
+  hide-when-fits behaviour and the Bank list opening at
+  its top all work exactly as before.
+
 ## 0.2.42 — 2026-12-19
 
 The tab order build — Thaxtin's direction during his live
