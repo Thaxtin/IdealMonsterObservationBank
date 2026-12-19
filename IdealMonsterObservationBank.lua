@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.24", "The footer settles into its final form — 'An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)' — one line, fitting inside the panel. The other Ideal addons live on the About page, where they belong." },
   { "0.2.23", "Your bank statement gets its frame: it now sits in a crimson, gold-edged card at the top of the options — a gold diamond heading like the family's section titles, and its figures right-aligned in gold, the way a real bank statement sets them. The panel grows a touch taller to make room." },
   { "0.2.22", "The panel puts on the full family dress: the tabs move inside onto the standard row with the house buttons, a gold underline marking the tab you are on, a subtitle under the title, the family credit line at the foot, and text in the family's gold and cream throughout. The About and What's New pages both scroll now, with a visible bar, and each opens at its own top." },
   { "0.2.21", "A housekeeping correction: the About page's family section now names only the Ideal addons that are actually published, so nothing unpublished can ride into a store build by accident. IMOB's own page is unchanged otherwise." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
-  { "0.2.11", "Two fixes. Sharing: IMOB could mistake your own shared deposits for someone else's, because this game reports senders by their full name — the check now knows your full name too, so your own swaps no longer count as received. And the first-run screen, which the game was closing before it could be seen, now appears a few seconds after you log in instead." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -2009,13 +2009,15 @@ local function CreatePanel()
   about:Hide()
   panel.about = about
 
-  -- Footer (0.2.22, SOP §12): the credit plus one "Also:" per
-  -- other PUBLISHED addon — name and slash command only, no
-  -- descriptions — GameFontNormalSmall in the signature dim
-  -- gold, bottom centre. IOPEN's line joins after it publishes.
+  -- Footer (0.2.22, SOP §12; FINAL FORM 0.2.24, Thaxtin's ruling
+  -- 2026-12-19 ~12:23): the credit plus the addon's own name and
+  -- slash — nothing else. The other addons live on the About
+  -- page, period; both of the day's earlier Also-forms are
+  -- superseded. GameFontNormalSmall, signature dim gold,
+  -- bottom centre, and it fits the panel on one line.
   local footer = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   footer:SetPoint("BOTTOM", panel, "BOTTOM", 0, 14)
-  footer:SetText("An Ideal addon by Thaxtin  |  Also: Ideal Reminder System (/irs)  |  Also: Ideal Dungeon Level Explorer (/idle)")
+  footer:SetText("An Ideal addon by Thaxtin — Ideal Monster Observation Bank (/imob)")
   footer:SetTextColor(0.62, 0.53, 0.36)
   panel.footer = footer
 
