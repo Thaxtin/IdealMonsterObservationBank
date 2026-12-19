@@ -147,6 +147,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.15", "Two more quiet fixes of the same family as the last one: some protected mobs could make IMOB stumble when it noted their names or read their emotes — the kind of thing that showed up only as an error count in a log. Both paths are guarded now." },
   { "0.2.14", "A quiet fix: IMOB's lines could occasionally skip a mob's tooltip — no error ever showed, the lines just sometimes weren't there. Found in the test log and fixed; every tooltip should carry its lines now." },
   { "0.2.13", "The panel puts on the family dress: the Ideal seal ghosted behind your bank statement, the red-and-gold banner plate across the top, and the title in the family's engraved lettering — the same face the other Ideal addons wear. Nothing about how IMOB works changes; it just looks like it belongs now." },
   { "0.2.12", "A catch-up: this page had fallen two versions behind IMOB itself and skipped the last two updates entirely. It is current again, the oldest entries have retired to the full changelog to keep the page readable, and IMOB's own checks now fail any build that lets this page drift." },
@@ -159,7 +160,6 @@ local WHATS_NEW = {
   { "0.2.5", "The Titan button and the minimap button now wear the same face: both tooltips open with 'IMOB' and the version, and the same stats follow under each — the same first look whether you run Titan or not." },
   { "0.2.4", "The options list now says what each tick actually controls. 'What it casts' is 'Casts spells', 'Melee / ranged / caster / hybrid' is simply 'Combat style', and heals and enrages have separate ticks — enrages are learned live, heals only show when banked or shared, and its label says so." },
   { "0.2.3", "Two honest corrections from the Lab's caster census. A mob's spell names are copy-protected in WoW Forever, so IMOB now banks that a mob casts — its tooltip says 'Casts spells' and its style reads Spellcaster — instead of promising spell names it can never read. And the Melee style labels banked so far have been cleared: the signal behind them turned out to mark damage taken, not melee dealt, so they were guesses dressed as facts. Kills, drops, enrages and everything else in your bank is untouched." },
-  { "0.2.0", "IMOB now learns kills, casts and combat style from the game's modern signals. The old combat-chat signals it was built on don't exist in WoW Forever, so they never arrived — that's why kills and casts stayed empty. One thing is gone: how hard a mob hits can't be read on this client, so that tooltip line and its tick box have been removed rather than left empty forever." },
 }
 
 -- One chat line on the first login after an update, once per
@@ -193,8 +193,17 @@ local function NewRecord(name)
   }
 end
 
+-- Forward declaration: the string guard is defined with its number
+-- twin further down; GetRecord routes every name through it (0.2.15).
+local PlainString
+
 local function GetRecord(name, create)
-  if type(name) ~= "string" or name == "" then return nil end
+  -- Every name passes the one guard (0.2.15): this function's own
+  -- empty compare and the bank index below both threw on secret
+  -- names fed in by unguarded callers (Carol's BugGrabber on
+  -- 0.2.10: compare at the old line 191, counter 54).
+  name = PlainString(name)
+  if not name then return nil end
   local rec = DB.mobs[name]
   if not rec and create then
     rec = NewRecord(name)
@@ -340,7 +349,7 @@ end
 -- cast GUID and threw whenever the client handed it a secret one
 -- (Jason's live BugGrabber, nameplate2, 2026-12-13). A protected
 -- string is skipped, never tripped over.
-local function PlainString(v)
+function PlainString(v)
   if type(v) ~= "string" then return nil end
   -- the secret check MUST come before any comparison: comparing a
   -- secret string at all, even against "", throws while tainted
@@ -661,9 +670,15 @@ end
 -- to run away in fear", "calls for help"), matched against the mob
 -- being fought. Nothing else is ever treated as evidence of either.
 local function OnMonsterEmote(text, sender)
-  if type(text) ~= "string" then return end
+  -- Both values pass the guard at the door (0.2.15): a protected
+  -- mob's emote text arrives secret, and the string work below —
+  -- and the bank lookup by sender — threw on it (Carol's
+  -- BugGrabber on 0.2.10: indexing the secret text, counter 15).
+  text = PlainString(text)
+  if not text then return end
+  sender = PlainString(sender)
   local name = combatTarget and combatTarget.name or nil
-  if type(sender) == "string" and DB.mobs[sender] then name = sender end
+  if sender and DB.mobs[sender] then name = sender end
   if not name then return end
   local rec = GetRecord(name, false)
   if not rec then return end
@@ -1772,10 +1787,13 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
 
   elseif event == "CHAT_MSG_MONSTER_EMOTE" or event == "CHAT_MSG_MONSTER_YELL" then
     -- arg order differs by client generation: text and sender swap.
-    if type(arg1) == "string" and (arg1:find("%%s") or arg1:lower():find("run away") or arg1:lower():find("help")) then
-      OnMonsterEmote(arg1, arg2)
+    -- The sniff test calls string methods, so both args pass the
+    -- guard first (0.2.15 — the raw call threw on secret text).
+    local a1, a2 = PlainString(arg1), PlainString(arg2)
+    if a1 and (a1:find("%%s") or a1:lower():find("run away") or a1:lower():find("help")) then
+      OnMonsterEmote(a1, a2)
     else
-      OnMonsterEmote(arg2, arg1)
+      OnMonsterEmote(a2, a1)
     end
 
   elseif event == "CHAT_MSG_ADDON" then

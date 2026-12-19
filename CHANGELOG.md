@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.15
+Fix (code-proven from Carol's BugGrabber, surfaced by the Lab, 2026-12-19): two more unguarded uses of game strings, the family's known shape. GetRecord compared and indexed names directly — a secret name from an unguarded caller threw (0.2.10 line 191, counter 54); every name now routes through the one string guard before the bank is touched. The monster-emote branch called string methods on the raw event text and the handler looked the sender up unguarded — a protected mob's emote text arrives secret and threw (0.2.10 line 1644, counter 15); both args and the handler's own inputs now pass the guard first, and a protected emote is simply not learned from, which is the standing contract for protected values. Suite pins added for both routes.
+
 ## 0.2.14
 Fix (code-proven from Carol's test log, 2026-12-19): PlainString's empty-string comparison could throw on a protected string the secret check had not flagged — the error was always contained by the tooltip handler's pcall, so no player ever saw it, but each occurrence (410 folded in her log) cost that mob's tooltip its IMOB lines. The comparison now runs protected; a throw is treated as a protected value and skipped, which is the function's standing contract. Suite pin added so the comparison cannot go unprotected again.
 
