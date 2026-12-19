@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.35
+The Titan button's tooltip gains its missing signpost: "Right-click: Titan button options" under the existing Click line (Thaxtin's check, 2026-12-19). The standard-block menu has been on the right-click since 0.2.30; the tooltip never said so — a player had no way to know it existed. The minimap button's tooltip needs no such line (its only click opens the panel; it already says "Click to open. Drag to move the button."). The test log stays (test vehicle).
+
 ## 0.2.34
 Defaults rulings applied (Thaxtin, via the defaults talk in HQ, 2026-12-19): the counts tick now ships ON, so a fresh player sees the sightings/kills line — including the "yours N" own-kills — with zero setup; existing players' choices are untouched (defaults only fill unset values). Diet stays OFF, his reasoning recorded: what a beast eats only applies to hunters. The filed defaults list is updated in the same build, per the defaults rule. Suite pins both halves of the ruling. The test log stays (test vehicle).
 
