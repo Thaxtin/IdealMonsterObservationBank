@@ -150,6 +150,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.20", "Right-clicking IMOB's Titan Panel button now opens its menu — title, an entry that opens the bank panel, the right-side toggle, and Hide — the way the family's other buttons were meant to. It silently did nothing before; that was our gap, now closed." },
   { "0.2.19", "IMOB learns the rest of what MobInfo2 knows — the parts that are real in Forever. Drops now show how often they truly appear, as a percentage of the times you looted that mob; percentages count lootings from this build onward, so they appear once a mob has been looted ten times. New lines: Mana, XP per kill with kills to level, what a kill is worth at the vendor, and — if you run Auctionator, AuctionMaster, Auctioneer or TSM — its expected auction worth, labelled with the addon it came from. Drop names wear their quality colours, zones show where in the zone the mob lives, and skinning and gathering keep their own counts instead of mixing into drops." },
   { "0.2.18", "The About tab now lists the whole Ideal family — all eight other addons, in their own words — and the page scrolls, so nothing had to be shortened to fit. Same panel, same size; the full list is simply there when you scroll down." },
   { "0.2.17", "The mob tooltip gets a tidy-up: the warning lines — runs, calls for help, enrages — now lead the block, first thing read. The drops line names items only — the coin piles it used to list as if they were items are gone from it, since the coin average line already carries them — shows the four most-seen, counts the rest, and never wraps into a paragraph. 'Seen in' sits in the same neat column as the other lines and names two zones at most. And on Titan Panel, IMOB now lives under the family's own 'Ideal' heading in the plugins menu, with the rest of the family." },
@@ -162,7 +163,6 @@ local WHATS_NEW = {
   { "0.2.10", "Under the hood: IMOB learned to keep notes on its sharing traffic and its first-run screen, so two quiet mysteries could be settled with evidence instead of guesses. Nothing changes in play." },
   { "0.2.9", "Paperwork, mostly: the README now carries the family bug-report template, so if something ever looks wrong there is a tidy way to tell us — and the version number is kept honest in every place it shows." },
   { "0.2.8", "Under the hood: IMOB's Titan Panel button now lives in its own file inside the addon, the family's standard shape — same button, same tooltip, same click, nothing changes that you can see." },
-  { "0.2.7", "IMOB now keeps quiet diagnostic notes when something odd happens — a protected value it had to skip, an error it caught — capped and stored with your bank, so a strange reading leaves evidence instead of vanishing. Nothing changes in play." },
 }
 
 -- One chat line on the first login after an update, once per

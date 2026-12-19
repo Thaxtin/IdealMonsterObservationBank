@@ -91,6 +91,37 @@ local function EnsureIdealCategory()
   end
 end
 
+-- The right-click menu (0.2.20; family brief, HQ 2026-12-19):
+-- Titan's menu build looks for registry.menuContextFunction, then
+-- registry.menuTextFunction, then a global Prepare function —
+-- IMOB had none of the three, so right-click silently opened
+-- nothing (Thaxtin confirmed the failure live on the family's
+-- buttons). This prepare builds the menu from Titan's own helper
+-- kit, each call guarded on its own; the open-panel command calls
+-- the same NS.TogglePanel the left-click calls.
+local function TitanPrepareMenu()
+  if type(TitanPanelRightClickMenu_AddTitle) == "function" then
+    TitanPanelRightClickMenu_AddTitle("Ideal Monster Observation Bank")
+  end
+  if type(TitanPanelRightClickMenu_AddCommand) == "function" then
+    TitanPanelRightClickMenu_AddCommand("Open the bank panel", "open", function()
+      NS.TogglePanel()
+    end)
+  end
+  if type(TitanPanelRightClickMenu_AddSeparator) == "function" then
+    TitanPanelRightClickMenu_AddSeparator()
+  end
+  if type(TitanPanelRightClickMenu_AddToggleRightSide) == "function" then
+    TitanPanelRightClickMenu_AddToggleRightSide(TITAN_ID)
+  end
+  if type(TitanPanelRightClickMenu_AddCommand) == "function" then
+    -- Hide rides AddCommand's string route: Titan resolves the
+    -- named global and calls it with the value — the plugin id.
+    TitanPanelRightClickMenu_AddCommand(HIDE or "Hide", TITAN_ID,
+      "TitanPanelRightClickMenu_Hide")
+  end
+end
+
 local function CreateTitanButton()
   if titanButton then return end
   if type(TitanPanelButton_UpdateButton) ~= "function" then return end
@@ -104,6 +135,7 @@ local function CreateTitanButton()
       category = "Ideal",
       version = NS.GetVersion(),
       menuText = "Ideal Monster Observation Bank",
+      menuTextFunction = TitanPrepareMenu,
       tooltipTitle = "IMOB v" .. NS.GetVersion(),
       tooltipTextFunction = TitanTooltipText,
       buttonTextFunction = TitanButtonText,
@@ -126,14 +158,12 @@ local function CreateTitanButton()
     end)
     btn:SetScript("OnClick", function(self, button)
       if button == "RightButton" then
-        -- 0.1.3: right-click carved out (HQ-confirmed adaptation of
-        -- IGOLD's shipped dispatch). The old passthrough produced no
-        -- menu: TitanPanelButton_OnClick resolves to a per-plugin
-        -- Prepare-menu function, and IMOB defines none. Hide the hover
-        -- tooltips first so the menu opens in front, then let Titan's
-        -- own menu builder render the standard plugin menu from this
-        -- button's registry (title + control vars); legacy toggle as
-        -- fallback; silence anywhere the pieces don't exist.
+        -- Hide the hover tooltips first so the menu opens in
+        -- front, then Titan's own menu toggle builds the menu
+        -- from this button's registry (menuTextFunction, 0.2.20).
+        -- The pre-0.2.20 branch preferred an AddContextMenu call
+        -- handed an EMPTY prepare function and returned — the
+        -- active half of why no menu ever opened.
         local titanTooltip = TitanPanelTooltip
         if titanTooltip and type(titanTooltip.Hide) == "function" then
           titanTooltip:Hide()
@@ -141,11 +171,6 @@ local function CreateTitanButton()
         local gameTooltip = GameTooltip
         if gameTooltip and type(gameTooltip.Hide) == "function" then
           gameTooltip:Hide()
-        end
-        local titanMenu = Titan_Menu
-        if type(titanMenu) == "table" and type(titanMenu.AddContextMenu) == "function" then
-          titanMenu.AddContextMenu(self, function() end)
-          return
         end
         local toggle = TitanPanelRightClickMenu_Toggle
         if type(toggle) == "function" then toggle(self) end
