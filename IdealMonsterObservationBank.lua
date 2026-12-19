@@ -33,7 +33,7 @@
 -- flags it wrote are cleared and the wire is gone.
 
 local ADDON = "IdealMonsterObservationBank"
-local VERSION = "0.2.9"
+local VERSION = "0.2.10"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -1051,6 +1051,7 @@ local function OnAddonMessage(prefix, msg, channel, sender)
   if fields[1] ~= "R" then return end
   table.remove(fields, 1)
   if MergeRecord(fields) then
+    LogNote("share-received-from", tostring(sender))
     DB.stats.received = DB.stats.received + 1
     sessionReceived = sessionReceived + 1
     if DB.settings.shareChatLine then
@@ -1335,8 +1336,14 @@ end
 -- just another first-run box.
 -- ------------------------------------------------------------------
 local intro = nil
+local introCheckAt = nil
 local function ShowIntro()
-  if intro then intro:Show() return end
+  LogNote("intro-enter", intro and "reshow" or "create")
+  if intro then
+    intro:Show()
+    introCheckAt = (GetTime and GetTime() or 0) + 3
+    return
+  end
   intro = CreateFrame("Frame", "IdealMonsterObservationBankIntro", UIParent, "BackdropTemplate")
   intro:SetSize(480, 505)
   intro:SetPoint("CENTER")
@@ -1409,6 +1416,8 @@ local function ShowIntro()
   teaser:SetPoint("BOTTOM", 0, 22)
   teaser:SetText("Your IMOB bank today: empty. Your first deposit is one fight away.")
   teaser:SetTextColor(1, 0.82, 0)
+  LogNote("intro-created", "frame built")
+  introCheckAt = (GetTime and GetTime() or 0) + 3
 end
 
 -- ------------------------------------------------------------------
@@ -1548,6 +1557,10 @@ ev:SetScript("OnUpdate", function(self, elapsed)
   if guildSyncAt and GetTime and GetTime() >= guildSyncAt then
     guildSyncAt = nil
     if IsInGuild and IsInGuild() then QueueSync("GUILD") end
+  end
+  if introCheckAt and GetTime and GetTime() >= introCheckAt then
+    introCheckAt = nil
+    LogNote("intro-shown", (intro and intro.IsShown and intro:IsShown()) and "SHOWN" or "NOT SHOWN")
   end
 end)
 

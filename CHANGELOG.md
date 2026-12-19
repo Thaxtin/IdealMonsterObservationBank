@@ -1,5 +1,8 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.10
+Diagnostic test build (no behaviour change): the first-run sharing pop-up has apparently never landed for either of IMOB's two players — the seenIntro flag is false in every saved bank on file, and neither player recalls seeing it — so the test log now notes the intro path (entered / frame built / actually shown three seconds later). The log also notes the sender name on each merged share record, to settle where the received counter's numbers have been coming from. Both notes are anomalies-only lines in the existing capped test log and come out with it in any shipping build.
+
 ## 0.2.9
 Family consistency alignment (five house rules, 2026-12-15): the bug-report core block now lives in the README (verbatim from SHARED-PATTERNS, with two IMOB fields after it); the README status line names the current build and updates every build from here on; IMOB's regression checks are gathered into a durable suite script (home recorded in the project notes). Displayed versions already read from the .toc via GetVersion with the in-code constant as fallback only, and commit subjects already follow the family pattern — both verified for this build, unchanged.
 
