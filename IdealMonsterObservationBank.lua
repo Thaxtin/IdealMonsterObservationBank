@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.56", "The panel gains its inner sheet: a near-black sheet now sits inside the panel's gold frame, between the backdrop and the ghosted watermark — the family standard, the same sheet the family's other panels wear. Nothing else changes." },
   { "0.2.55", "The sharing screen's banner is one band again: the crimson plate runs whole across the header once more, full height, with the spyglass standing on it — the split and the slimming are undone, and the diamond that stood over the title is gone. The wording sits centred on the screen now, too, balanced between the banner and the choices instead of hanging from the top. Nothing else about the screen changes." },
   { "0.2.54", "The tameable line names the beast's skill the game's own way: the options tick reads 'Tameable, and its pet ability', and on the mob itself the line ends '— pet ability: Claw' in place of 'teaches Claw'. The Bank pane carries the same words. Nothing else changes." },
   { "0.2.53", "The sharing screen's banner halves are slimmer, with more air around the spyglass: the crimson band is a thinner ribbon now and stops a little short of the glass on both sides, so the spyglass stands on its own in the dark between the halves — and the family's diamond now stands over the screen's title. Nothing else about the screen changes." },
@@ -2034,6 +2035,17 @@ local function CreatePanel()
   panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
   panel:SetClampedToScreen(true)
   tinsert(UISpecialFrames, "IdealMonsterObservationBankPanel")
+
+  -- Inner sheet (SOP §2; 0.2.56, HQ checklist discrepancy — the
+  -- panel went backdrop straight to watermark, with no sheet):
+  -- IDLE's construction, the family's reference (SOP cites
+  -- IDLE.lua:528-531): a near-black colour texture on BACKGROUND,
+  -- inset 18 on all sides, sitting between the backdrop and the
+  -- ghosted watermark.
+  local sheet = panel:CreateTexture(nil, "BACKGROUND")
+  sheet:SetPoint("TOPLEFT", 18, -18)
+  sheet:SetPoint("BOTTOMRIGHT", -18, 18)
+  sheet:SetColorTexture(0.04, 0.04, 0.05, 0.97)
 
   -- Family panel adoption (0.2.13, HQ gate item — the miss was
   -- caught live by Thaxtin on 0.2.11: the seal shipped only as the

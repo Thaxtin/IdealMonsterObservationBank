@@ -1,5 +1,18 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.56 — 2026-12-19
+
+The inner sheet build — the panel gains the sheet
+the family standard calls for:
+
+- A near-black inner sheet now sits inside the
+  panel's gold frame, between the backdrop and the
+  ghosted watermark, inset 18 from the panel's
+  edges on all sides — IDLE's construction, the
+  family's reference.
+- Nothing else changes: no words, labels, geometry
+  or behaviour.
+
 ## 0.2.55 — 2026-12-19
 
 The banner-made-whole build — the sharing pop-up's
