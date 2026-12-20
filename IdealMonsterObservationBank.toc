@@ -3,6 +3,7 @@
 ## Notes: Ideal Monster Observation Bank — quietly learns the truth about WoW Forever mobs: what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips. /imob for options.
 ## Author: Thaxtin
 ## Version: 1.0.0
+## X-Curse-Project-ID: 1888179
 ## IconTexture: Interface\AddOns\IdealMonsterObservationBank\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealMonsterObservationBankDB
