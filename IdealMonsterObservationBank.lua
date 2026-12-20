@@ -66,7 +66,7 @@ local TT_DEFAULTS = {
   drops = true,       -- best drops
   value = true,       -- average vendor value per kill (0.2.19; label settled 0.2.47)
   skin = true,        -- skinnable
-  beast = false,      -- tameable, and what it teaches (ships OFF — defaults talk, 2026-12-19)
+  beast = false,      -- tameable, and its pet ability (ships OFF — defaults talk, 2026-12-19)
   levelRange = true,  -- level range (ships ON — defaults talk, 2026-12-19)
   xp = true,          -- XP per kill and kills to level (0.2.19, rows 10/11)
   zones = false,      -- all zones seen
@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.54", "The tameable line names the beast's skill the game's own way: the options tick reads 'Tameable, and its pet ability', and on the mob itself the line ends '— pet ability: Claw' in place of 'teaches Claw'. The Bank pane carries the same words. Nothing else changes." },
   { "0.2.53", "The sharing screen's banner halves are slimmer, with more air around the spyglass: the crimson band is a thinner ribbon now and stops a little short of the glass on both sides, so the spyglass stands on its own in the dark between the halves — and the family's diamond now stands over the screen's title. Nothing else about the screen changes." },
   { "0.2.52", "The sharing screen's banner now stops at its spyglass: the crimson band no longer runs behind the glass — it ends at the glass from both sides, in two halves, tight as they can sit, and the spyglass alone bridges them, standing on the screen's dark ground. The solid block is gone; nothing else about the screen changes." },
   { "0.2.51", "The sharing screen's banner now runs through its spyglass: the crimson band drops to the glass's own line and meets it from both sides, so the spyglass stands on the band as its centrepiece instead of hanging under a solid block, and the title sits just below the band. The wording is one step larger, too, so the three short beats fill the screen better. No words, buttons or choices change." },
@@ -1212,7 +1213,7 @@ local function BuildBankLines(rec)
     -- the lore-fed facts: tameable both ways, and diet.)
     if rec.flags.tameable then
       local text = "Tameable"
-      if rec.teaches then text = text .. " — teaches " .. rec.teaches end
+      if rec.teaches then text = text .. " — pet ability: " .. rec.teaches end
       Line(text, 0.92, 0.90, 0.84, true)
     elseif rec.flags.notTameable then
       Line("Not tameable", 0.92, 0.90, 0.84, true)
@@ -1836,7 +1837,7 @@ local TT_BOXES = {
   { "drops", "Best drops" },
   { "value", "Average vendor value per kill" },
   { "skin", "Skinnable" },
-  { "beast", "Tameable, and what it teaches" },
+  { "beast", "Tameable, and its pet ability" },
   { "levelRange", "Level range" },
   { "xp", "XP per kill" },
   { "zones", "All zones seen" },

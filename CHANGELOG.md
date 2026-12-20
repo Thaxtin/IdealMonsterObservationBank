@@ -1,5 +1,20 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.54 — 2026-12-19
+
+The pet ability wording build — the tameable line
+names the beast's skill the game's own way:
+
+- The options tick reads "Tameable, and its pet
+  ability" instead of "Tameable, and what it
+  teaches".
+- On the mob tooltip — and in the Bank pane, which
+  draws from the same builder — a tameable beast's
+  line ends "— pet ability: Claw" instead of
+  "— teaches Claw".
+- Nothing else changes: what is banked, shared and
+  shown is exactly as before; only the words move.
+
 ## 0.2.53 — 2026-12-19
 
 The banner-gets-air build — the sharing pop-up's
