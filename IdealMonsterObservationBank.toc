@@ -4,6 +4,7 @@
 ## Author: Thaxtin
 ## Version: 1.0.0
 ## X-Curse-Project-ID: 1888179
+## X-Wago-ID: mKO5rPNx
 ## IconTexture: Interface\AddOns\IdealMonsterObservationBank\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealMonsterObservationBankDB
