@@ -1,5 +1,23 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.55 — 2026-12-19
+
+The banner-made-whole build — the sharing pop-up's
+banner is one band again, and its wording sits
+centred:
+
+- The crimson banner runs whole across the header
+  once more, at its full height, with the spyglass
+  standing on it: the split into two halves and the
+  slimming are undone.
+- The drawn diamond that stood over the title is
+  gone from the pop-up; it stays where it belongs,
+  in the panel's section headings.
+- The title, subtitle and wording sit centred
+  top-to-bottom between the banner and the choices,
+  instead of hanging from the top of the screen.
+- No words, labels or behaviour change.
+
 ## 0.2.54 — 2026-12-19
 
 The pet ability wording build — the tameable line

@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.55", "The sharing screen's banner is one band again: the crimson plate runs whole across the header once more, full height, with the spyglass standing on it — the split and the slimming are undone, and the diamond that stood over the title is gone. The wording sits centred on the screen now, too, balanced between the banner and the choices instead of hanging from the top. Nothing else about the screen changes." },
   { "0.2.54", "The tameable line names the beast's skill the game's own way: the options tick reads 'Tameable, and its pet ability', and on the mob itself the line ends '— pet ability: Claw' in place of 'teaches Claw'. The Bank pane carries the same words. Nothing else changes." },
   { "0.2.53", "The sharing screen's banner halves are slimmer, with more air around the spyglass: the crimson band is a thinner ribbon now and stops a little short of the glass on both sides, so the spyglass stands on its own in the dark between the halves — and the family's diamond now stands over the screen's title. Nothing else about the screen changes." },
   { "0.2.52", "The sharing screen's banner now stops at its spyglass: the crimson band no longer runs behind the glass — it ends at the glass from both sides, in two halves, tight as they can sit, and the spyglass alone bridges them, standing on the screen's dark ground. The solid block is gone; nothing else about the screen changes." },
@@ -2859,6 +2860,20 @@ end
 -- family's drawn diamond takes the space over the
 -- title. Nothing else moves but the title stack,
 -- down 12 to give the diamond room.
+-- 0.2.55: the band is one band again, and the wording
+-- sits centred (Thaxtin's live verdict on 0.2.53 —
+-- "still blocky and the other way was better... maybe
+-- center the title and text top to bottom" — and his
+-- word to fix it as Rose saw fit): the split and the
+-- slimming are reversed whole, back to the 0.2.51
+-- construction — one continuous band at its full 52,
+-- the glass standing on it; the diamond comes out of
+-- the pop-up (it crowded the band and competed with
+-- the spyglass; its home is the panel's section
+-- headings); and the reading block — title, subtitle
+-- and body as one group, their gaps unchanged — is
+-- centred top-to-bottom in the open space between
+-- the band and the tick. Nothing else moves.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
@@ -2896,46 +2911,38 @@ local function ShowIntro(revisit)
   intro:SetScript("OnHide", function() introRevisit = false end)
 
   -- Header band (0.2.49, treatment A from the mock,
-  -- Thaxtin's pick; rearranged 0.2.51, split 0.2.52,
-  -- slimmed and stepped back 0.2.53 — all his design):
-  -- the panel's own banner — IdealBanner.tga through
-  -- the family's texcoord slices (104px caps) — on the
-  -- spyglass's own line: the band's vertical centre is
-  -- the glass's centre (both at -40). The band is 36
-  -- high now (top at -22, the texture's full vertical
-  -- span drawn slimmer, not cropped), and it stops
-  -- short of the glass: the left half (cap + stretch)
-  -- ends at x 208, 10 short of the glass's left edge
-  -- (218); the right half starts at x 272, 10 past its
-  -- right edge (262) — so no banner passes behind the
-  -- glass at all: the glass alone bridges the halves,
-  -- standing on the dialog's dark ground, with air
-  -- around it. Each stretch keeps the texcoord its span
-  -- of the old full centre carried (0.125–0.875 mapped
-  -- over x 124–356), so the banner's pattern is
-  -- unmoved, only interrupted. Built before the spyglass,
-  -- and the glass draws a sublayer above the slices.
+  -- Thaxtin's pick; rearranged 0.2.51; the 0.2.52 split
+  -- and the 0.2.53 slimming reversed whole in 0.2.55 on
+  -- Thaxtin's live verdict — the cut edges read blocky
+  -- and the other way was better): the panel's own
+  -- banner — IdealBanner.tga through the family's
+  -- texcoord slices (104px caps) — as ONE continuous
+  -- band on the spyglass's own line: three slices (left
+  -- cap, one centre stretch running the full width
+  -- behind the glass, right cap), all 52 high, top at
+  -- -14, so the band spans -14 to -66 and its vertical
+  -- centre is the glass's centre (both at -40). Built
+  -- before the spyglass, and the glass draws a sublayer
+  -- above the slices, standing on the band as its
+  -- centrepiece.
   local platePath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
   local function PlateSlice(l, r)
     local t = intro:CreateTexture(nil, "ARTWORK")
     t:SetTexture(platePath)
     t:SetTexCoord(l, r, 0, 1)
-    t:SetHeight(36)
+    t:SetHeight(52)
     return t
   end
   local pLeft = PlateSlice(0, 0.125)
-  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -22)
+  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -14)
   pLeft:SetWidth(104)
   local pRight = PlateSlice(0.875, 1)
-  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -22)
+  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -14)
   pRight:SetWidth(104)
-  local pCenterL = PlateSlice(0.125, 0.3966)
-  pCenterL:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
-  pCenterL:SetWidth(84)
-  local pCenterR = PlateSlice(0.6034, 0.875)
-  pCenterR:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
-  pCenterR:SetWidth(84)
-  intro.plateSlices = { left = pLeft, centerLeft = pCenterL, centerRight = pCenterR, right = pRight }
+  local pCenter = PlateSlice(0.125, 0.875)
+  pCenter:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
+  pCenter:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
+  intro.plateSlices = { left = pLeft, center = pCenter, right = pRight }
 
   local glass = intro:CreateTexture(nil, "ARTWORK")
   glass:SetDrawLayer("ARTWORK", 1)
@@ -2944,34 +2951,35 @@ local function ShowIntro(revisit)
   glass:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_02")
   glass:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-  -- The family's drawn diamond stands over the title
-  -- (0.2.53, Thaxtin): the same 7x7 rotated-square
-  -- TEXTURE the section headings use — IRS's
-  -- MakeSectionHeader construction, house edge colour —
-  -- never the glyph, which this client's fonts do not
-  -- carry. Centred in the space between the slimmed
-  -- band's bottom (-58) and the title; the title,
-  -- subtitle and body stepped down 12 to give it room,
-  -- and the bottom-anchored tick, buttons and tail did
-  -- not move — the body had the hollow to spare.
-  local introDiamond = intro:CreateTexture(nil, "ARTWORK")
-  introDiamond:SetSize(7, 7)
-  introDiamond:SetPoint("CENTER", intro, "TOP", 0, -68)
-  introDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
-  introDiamond:SetRotation(math.pi / 4)
-
+  -- The reading block sits centred top-to-bottom
+  -- (0.2.55, Thaxtin's suggestion, Rose's arithmetic):
+  -- title, subtitle and body as one group, their gaps
+  -- as they stood (26 title-to-subtitle, 28 subtitle-
+  -- to-body, tops to tops), centred in the open space
+  -- between the band's bottom edge (-66) and the tick's
+  -- top edge (-407 — its foot at bottom 76 plus its 22
+  -- height, in a 505 dialog): open space 341; the group
+  -- measures 249 (26 + 28 + the body's 11 lines at
+  -- 14pt, ≈195); the slack 92 splits 46 above the title
+  -- and 46 below the body. Title top therefore -112,
+  -- subtitle -138, body -166, body bottom ≈-361. The
+  -- diamond that stood over the title in 0.2.53 is out
+  -- — it crowded the band and competed with the
+  -- spyglass; the drawn diamond's home is the panel's
+  -- section headings, where it stays. The bottom-
+  -- anchored tick, buttons and tail do not move.
   local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -86)
+  title:SetPoint("TOP", 0, -112)
   title:SetText("Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22)
 
   local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  open:SetPoint("TOP", 0, -112)
+  open:SetPoint("TOP", 0, -138)
   open:SetText("Welcome in — your IMOB bank is open.")
   open:SetTextColor(1, 0.87, 0.60)
 
   local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  body:SetPoint("TOPLEFT", 30, -140)
+  body:SetPoint("TOPLEFT", 30, -166)
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
