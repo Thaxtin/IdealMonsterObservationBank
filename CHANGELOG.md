@@ -1,5 +1,22 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.53 — 2026-12-19
+
+The banner-gets-air build — the sharing pop-up's
+banner halves are slimmer, with more air around
+the spyglass:
+
+- The crimson band is a slimmer ribbon now —
+  36 high, down from 52, still centred on the
+  spyglass — and its two halves stop about 10
+  short of the glass on each side instead of
+  sitting tight against it, so the spyglass
+  stands on its own in the dark between them.
+- The family's drawn diamond now stands over
+  the screen's title.
+- Nothing else about the screen changes: no
+  words, labels or behaviour.
+
 ## 0.2.52 — 2026-12-19
 
 The banner-stops-at-the-spyglass build — the sharing
