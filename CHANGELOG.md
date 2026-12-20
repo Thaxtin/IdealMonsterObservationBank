@@ -1,5 +1,19 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 0.2.52 — 2026-12-19
+
+The banner-stops-at-the-spyglass build — the sharing
+pop-up's banner is split at the glass:
+
+- The crimson band no longer runs behind the
+  spyglass: it ends at the glass from both sides, in
+  two halves sitting tight against it, and the
+  spyglass alone bridges them, standing on the
+  dialog's dark ground. The solid block the band
+  made is gone.
+- Nothing else about the screen changes: no words,
+  labels, sizes or behaviour.
+
 ## 0.2.51 — 2026-12-19
 
 The banner-through-the-spyglass build — the sharing

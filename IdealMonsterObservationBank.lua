@@ -146,6 +146,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "0.2.52", "The sharing screen's banner now stops at its spyglass: the crimson band no longer runs behind the glass — it ends at the glass from both sides, in two halves, tight as they can sit, and the spyglass alone bridges them, standing on the screen's dark ground. The solid block is gone; nothing else about the screen changes." },
   { "0.2.51", "The sharing screen's banner now runs through its spyglass: the crimson band drops to the glass's own line and meets it from both sides, so the spyglass stands on the band as its centrepiece instead of hanging under a solid block, and the title sits just below the band. The wording is one step larger, too, so the three short beats fill the screen better. No words, buttons or choices change." },
   { "0.2.50", "The tell-me tick moves down by the choices: on the sharing screen, the question about hearing in chat when your bank grows from sharing now sits just above the Share and Keep private buttons — the decision it belongs to — instead of up under the wording. The words, the buttons and the choice itself are unchanged." },
   { "0.2.49", "The sharing screen wears the family dress: its header carries the same crimson banner plate as the panel, with the spyglass still at its centre, its buttons are the family's own house kit, and the screen drags by its top like the panel does. Its wording is much shorter, too — what IMOB does, what sharing does, and whose choice it is, in three short lines. The choice itself works exactly as before." },
@@ -2840,6 +2841,13 @@ end
 -- breaks the rectangle; the title moves to just below
 -- the band. The body wording also steps up one font
 -- size, so the shorter text fills the dialog better.
+-- 0.2.52: the band splits at the spyglass (Thaxtin's
+-- live catch on 0.2.51, his mock approved in chat): the
+-- centre stretch no longer runs behind the glass — two
+-- halves stop flush at the glass's edges, tight as
+-- possible, and the glass alone bridges them on the
+-- dialog's dark ground, so the black-on-black block is
+-- gone. Nothing else moves.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
@@ -2877,17 +2885,25 @@ local function ShowIntro(revisit)
   intro:SetScript("OnHide", function() introRevisit = false end)
 
   -- Header band (0.2.49, treatment A from the mock,
-  -- Thaxtin's pick; rearranged 0.2.51, his design): the
-  -- panel's own banner — IdealBanner.tga through the
-  -- same three texcoord slices (104px caps, 52 high) —
-  -- but dropped to the spyglass's own line: the band's
-  -- vertical centre is the glass's centre (both at -40),
-  -- so the band runs into the glass from both sides and
-  -- the glass stands on it as the centrepiece, breaking
-  -- the solid block the 0.2.49 plate made across the
-  -- top. Built before the spyglass, and the glass draws
-  -- a sublayer above the slices, so it always sits on
-  -- the band, never under it.
+  -- Thaxtin's pick; rearranged 0.2.51, his design; split
+  -- 0.2.52, his design again): the panel's own banner —
+  -- IdealBanner.tga through the family's texcoord slices
+  -- (104px caps, 52 high) — dropped to the spyglass's own
+  -- line: the band's vertical centre is the glass's
+  -- centre (both at -40). 0.2.51 ran the centre stretch
+  -- behind the glass, and the band still read as one
+  -- solid block with the glass pinned on it; the split
+  -- stops the banner AT the glass instead. The left half
+  -- (cap + stretch) ends at x 217, 1 short of the glass's
+  -- left edge (218); the right half starts at x 263, 1
+  -- past its right edge (262) — tight as possible, his
+  -- words — so no banner passes behind the glass at all:
+  -- the glass alone bridges the halves, standing on the
+  -- dialog's dark ground. Each stretch keeps the texcoord
+  -- its span of the old full centre carried (0.125–0.875
+  -- mapped over x 124–356), so the banner's pattern is
+  -- unmoved, only interrupted. Built before the spyglass,
+  -- and the glass draws a sublayer above the slices.
   local platePath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
   local function PlateSlice(l, r)
     local t = intro:CreateTexture(nil, "ARTWORK")
@@ -2902,10 +2918,13 @@ local function ShowIntro(revisit)
   local pRight = PlateSlice(0.875, 1)
   pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -14)
   pRight:SetWidth(104)
-  local pCenter = PlateSlice(0.125, 0.875)
-  pCenter:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
-  pCenter:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
-  intro.plateSlices = { left = pLeft, center = pCenter, right = pRight }
+  local pCenterL = PlateSlice(0.125, 0.4256)
+  pCenterL:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
+  pCenterL:SetWidth(93)
+  local pCenterR = PlateSlice(0.5744, 0.875)
+  pCenterR:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
+  pCenterR:SetWidth(93)
+  intro.plateSlices = { left = pLeft, centerLeft = pCenterL, centerRight = pCenterR, right = pRight }
 
   local glass = intro:CreateTexture(nil, "ARTWORK")
   glass:SetDrawLayer("ARTWORK", 1)
