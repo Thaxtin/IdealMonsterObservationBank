@@ -1,0 +1,6 @@
+package-as: IdealMonsterObservationBank
+
+enable-nolib-creation: no
+
+ignore:
+  - .github
