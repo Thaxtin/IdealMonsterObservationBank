@@ -2,7 +2,7 @@
 
 **Status:** 1.0.1 — current version, for WoW Forever 1.60.1. Live on [CurseForge](https://www.curseforge.com/wow/addons/ideal-monster-observation-bank) · [Wago](https://addons.wago.io/addons/ideal-monster-observation-bank) · [WoWInterface](https://www.wowinterface.com/downloads/info27406-IdealMonsterObservationBank.html).
 
-**The truth about mobs, learned from real play.**
+**We snitch on mobs so you don't have to.**
 
 Ideal Monster Observation Bank is lightweight — no libraries, no dependencies. It is designed specifically for WoW Forever, not a port: everything in its bank was learned from real fights in Forever, never copied from Classic or Retail data. It works out of the box on sensible defaults, no setup required — and if you like to tinker, every kind of fact it can show sits behind its own tick.
 
