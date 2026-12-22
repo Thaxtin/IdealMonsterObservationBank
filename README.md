@@ -2,7 +2,7 @@
 
 **Status:** v1.0.0 — current build 1.0.0, for WoW Forever 1.60.1.
 
-**Ideal Monster Observation Bank (IMOB) — the truth about mobs, learned from real play.**
+**We snitch on mobs so you don't have to.**
 
 IMOB runs in the background while you play and writes down what mobs actually do — whether they cast, their type, health where the game shows it, drops and coin, where they live, whether they run, call for help, or enrage — learned from real fights in WoW Forever, never copied from Classic or Retail data. Banked facts appear in the mob's tooltip, so your bank can know a mob before you have ever met it. No libraries, no dependencies. MIT License — Copyright (c) 2026 Thaxtin (see `LICENSE`). Release notes: see `CHANGELOG.md`.
 
