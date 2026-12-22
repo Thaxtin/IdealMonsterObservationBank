@@ -1,10 +1,11 @@
 ## Interface: 16001
 ## Title: Ideal Monster Observation Bank
-## Notes: Ideal Monster Observation Bank — quietly learns the truth about WoW Forever mobs: what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips. /imob for options.
+## Notes: The truth about mobs, learned from real play.
 ## Author: Thaxtin
-## Version: 1.0.0
+## Version: 1.0.1
 ## X-Curse-Project-ID: 1888179
 ## X-Wago-ID: mKO5rPNx
+## X-WoWI-ID: 27406
 ## IconTexture: Interface\AddOns\IdealMonsterObservationBank\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealMonsterObservationBankDB

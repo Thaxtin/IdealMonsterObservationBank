@@ -79,7 +79,6 @@ local function EnsureDB()
   local s = DB.settings
   if s.share == nil then s.share = false end           -- opt-in, never on by default
   if s.seenIntro == nil then s.seenIntro = false end
-  if s.shareChatLine == nil then s.shareChatLine = false end
   if s.showMinimap == nil then s.showMinimap = true end
   if type(s.angle) ~= "number" then s.angle = 205 end
   if type(s.tt) ~= "table" then s.tt = {} end
@@ -146,12 +145,16 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
 
--- One chat line on the first login after an update, once per
--- revision, account-wide; fresh installs silent (IDLE 1.6.0 pattern:
--- the fresh check runs BEFORE any default-setting writes).
+-- Version stamp on the first login after an update, once per
+-- revision, account-wide (IDLE 1.6.0 pattern: the fresh check runs
+-- BEFORE any default-setting writes). No chat line rides it —
+-- Thaxtin's ruling 2026-12-21 (SOP §18): general chat chatter is
+-- deleted, not gated; the stamp stays so a future opt-in notice
+-- could never replay an old update.
 local function AnnounceUpdate()
   local version = GetVersion()
   if not version then return end
@@ -160,8 +163,6 @@ local function AnnounceUpdate()
   for _ in pairs(DB) do fresh = false break end
   DB.lastSeenVersion = version
   if fresh then return end
-  Print("Ideal Monster Observation Bank updated to v" .. version ..
-    " - see the What's New tab in the panel (/imob) for what changed.")
 end
 
 -- ------------------------------------------------------------------
@@ -1758,9 +1759,6 @@ local function OnAddonMessage(prefix, msg, channel, sender)
   if MergeRecord(fields) then
     DB.stats.received = DB.stats.received + 1
     sessionReceived = sessionReceived + 1
-    if DB.settings.shareChatLine then
-      Print("bank updated — new entries received from sharing.")
-    end
   end
 end
 
@@ -2121,9 +2119,10 @@ local function CreatePanel()
   FitTitle()
 
   -- Subtitle (0.2.22, SOP §5): the slot is ALWAYS filled — one
-  -- short line, the addon's one-sentence identity, no "WoW
-  -- Forever" prefix (a given for anyone running it). GameFont-
-  -- NormalSmall in the label gold, under the title.
+  -- short line, no "WoW Forever" prefix (a given for anyone
+  -- running it). A functional fact line since 1.0.1: the hook
+  -- came off the subtitle (it lives in the description body
+  -- only). GameFontNormalSmall in the label gold, under the title.
   -- The subtitle is anchored to the PANEL, not the title
   -- (0.2.27 — the third and final word on its position). Every
   -- box-derived anchor failed live: Cinzel's line height at
@@ -2138,7 +2137,7 @@ local function CreatePanel()
   -- cannot drift with the box again.
   local subtitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   subtitle:SetPoint("TOP", panel, "TOP", 0, -44)
-  subtitle:SetText("The truth about mobs, learned from real play.")
+  subtitle:SetText("Search your bank, or choose what the mob tooltip shows.")
   subtitle:SetTextColor(1, 0.87, 0.60)
   panel.subtitle = subtitle
 
@@ -2214,27 +2213,23 @@ local function CreatePanel()
   AddCheck(2, -24, "Share my deposits with group and guild",
     function() return DB.settings.share end,
     function(v) DB.settings.share = v end)
-  AddCheck(2, -48, "Tell me in chat when my IMOB bank grows from sharing",
-    function() return DB.settings.shareChatLine end,
-    function(v) DB.settings.shareChatLine = v end)
-  panel.minimapCheck = AddCheck(2, -72, "Show the minimap button",
+  panel.minimapCheck = AddCheck(2, -48, "Show the minimap button",
     function() return DB.settings.showMinimap end,
     function(v)
       DB.settings.showMinimap = v
       ApplyMinimapVisibility()
     end)
-
   -- Section heading on the IRS separator pattern (0.2.25,
   -- Thaxtin's direction from his IRS screenshot): rotated-square
   -- diamond texture, caps title in landmark gold, hairline rule
   -- running right at 0.35 alpha.
   local ttDiamond = opts:CreateTexture(nil, "ARTWORK")
   ttDiamond:SetSize(7, 7)
-  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -113)
+  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -89)
   ttDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
   ttDiamond:SetRotation(math.pi / 4)
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 17, -108)
+  ttHead:SetPoint("TOPLEFT", 17, -84)
   ttHead:SetText("WHAT THE MOB TOOLTIP SHOWS")
   ttHead:SetTextColor(1, 0.83, 0)
   local ttRule = opts:CreateTexture(nil, "ARTWORK")
@@ -2246,7 +2241,7 @@ local function CreatePanel()
     local key = item[1]
     local col = (i <= 9) and 2 or 268
     local row = (i <= 9) and (i - 1) or (i - 10)
-    AddCheck(col, -132 - row * 24, item[2],
+    AddCheck(col, -108 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
   end
@@ -2300,13 +2295,17 @@ local function CreatePanel()
   news:Hide()
   panel.news = news
 
-  -- About view: the family master page (about-tab-master.md) — same
-  -- shared lines on every Ideal addon; only the family section and
-  -- this addon's own description/notes differ. The page SCROLLS
-  -- (0.2.18; Jason's fit ruling, 2026-12-19): the completed master's
-  -- eight-entry family section outgrew the fixed view, so the text
-  -- rides a scroll child on IGUI's proven shape — the panel keeps
-  -- its size, the canonical content stays whole, and the text flows.
+  -- About view: the family page in the settled shape (SOP §9,
+  -- Jason 2026-12-21) — nothing on it describes the addon itself:
+  -- heading, author line, open line, the merged CurseForge
+  -- pointer with its copyable address, licence, the family list
+  -- (canonical SOP §9 lines, published only, never itself) under
+  -- the copyable author-page address, and the What's New pointer
+  -- at the foot. The own-paragraph, the help line and the notes
+  -- block came off in 1.0.1. The page SCROLLS (0.2.18; Jason's
+  -- fit ruling, 2026-12-19): the blocks stack inside a scroll
+  -- child — the panel keeps its size, the content stays whole,
+  -- and the text flows.
   local about = CreateFrame("Frame", nil, panel)
   about:SetPoint("TOPLEFT", 22, -100)
   about:SetPoint("BOTTOMRIGHT", -22, 40)
@@ -2317,25 +2316,70 @@ local function CreatePanel()
   local abChild = CreateFrame("Frame", nil, abScroll)
   abChild:SetSize(480, 1)
   abScroll:SetScrollChild(abChild)
-  local abText = abChild:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  abText:SetPoint("TOPLEFT", abChild, "TOPLEFT", 4, 0)
-  abText:SetWidth(472)
-  abText:SetJustifyH("LEFT")
-  abText:SetTextColor(0.92, 0.90, 0.84)
-  abText:SetText(
-    "|cffffd200Ideal Monster Observation Bank " .. (GetVersion() or "") .. "|r\n" ..
-    "Author: Thaxtin\n\n" ..
-    "Ideal Monster Observation Bank quietly learns the truth about WoW Forever mobs — what they cast, what they drop, and whether they run — from real fights, and banks it for your tooltips. Everything is learned from real play in Forever, never copied from old data.\n\n" ..
-    "MIT License — Copyright (c) 2026 Thaxtin\n\n" ..
-    "Questions or bugs: leave a comment on this addon's CurseForge page.\n\n" ..
-    "|cffffd200Other Ideal addons:|r\n" ..
-    "|cffffd200Ideal Reminder System (IRS)|r — Lightweight buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.\n" ..
-    "|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up all of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).\n" ..
-    "|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.\n" ..
-    "|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.\n\n" ..
-    "|cffffd200Notes:|r\n" ..
-    "Open this panel with /imob or the spyglass button by your minimap. IMOB collects mob facts only — never anything about you or your character — and sharing is your choice: turn it on above and your IMOB bank swaps deposits with group and guild members running IMOB.\n\n" ..
-    "What changed in each build: see the What's New tab.")
+  -- Separate wrapped blocks with real gaps (SOP §9 layout),
+  -- stacked top to bottom; each block anchors under the one
+  -- before it, so the family section flows and pushes the foot
+  -- pointer down. Copyable addresses are plain EditBoxes in the
+  -- pale-gold fact-line colour: click highlights the whole
+  -- address for copy (the client cannot open browser links),
+  -- and the text resets itself if a keystroke lands in it.
+  local abBlocks = {}
+  local abPrev = nil
+  local function AboutBlock(text, gap, font)
+    local fs = abChild:CreateFontString(nil, "OVERLAY", font or "GameFontNormal")
+    fs:SetWidth(472)
+    fs:SetJustifyH("LEFT")
+    fs:SetTextColor(0.92, 0.90, 0.84)
+    fs:SetText(text)
+    if abPrev then
+      fs:SetPoint("TOPLEFT", abPrev, "BOTTOMLEFT", 0, -gap)
+    else
+      fs:SetPoint("TOPLEFT", abChild, "TOPLEFT", 4, 0)
+    end
+    abBlocks[#abBlocks + 1] = { frame = fs, gap = gap, fixed = nil }
+    abPrev = fs
+    return fs
+  end
+  local function AboutCopyBox(url, gap)
+    local box = CreateFrame("EditBox", nil, abChild)
+    box:SetSize(472, 18)
+    box:SetFontObject("GameFontNormal")
+    box:SetTextColor(1, 0.87, 0.60)
+    box:SetJustifyH("LEFT")
+    box:SetAutoFocus(false)
+    box:SetText(url)
+    box:SetCursorPosition(0)
+    box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    box:SetScript("OnTextChanged", function(self)
+      if self:GetText() ~= url then
+        self:SetText(url)
+        self:HighlightText()
+      end
+    end)
+    if abPrev then
+      box:SetPoint("TOPLEFT", abPrev, "BOTTOMLEFT", 0, -gap)
+    else
+      box:SetPoint("TOPLEFT", abChild, "TOPLEFT", 4, 0)
+    end
+    abBlocks[#abBlocks + 1] = { frame = box, gap = gap, fixed = 18 }
+    abPrev = box
+    return box
+  end
+  AboutBlock("|cffffd200Ideal Monster Observation Bank " .. (GetVersion() or "") .. "|r", 0, "GameFontNormalLarge")
+  AboutBlock("Thaxtin, author of the Ideal addons", 6)
+  AboutBlock("Open with /imob, the minimap spyglass button, or the Titan Panel readout.", 12)
+  AboutBlock("For full instructions, questions, or to report a problem, see this addon's page on CurseForge:", 12)
+  AboutCopyBox("https://www.curseforge.com/wow/addons/ideal-monster-observation-bank", 4)
+  AboutBlock("MIT License — Copyright (c) 2026 Thaxtin", 12)
+  AboutBlock("|cffffd200Other Ideal addons:|r", 12)
+  AboutCopyBox("https://www.curseforge.com/members/IdealThaxtin", 4)
+  AboutBlock("|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.", 8)
+  AboutBlock("|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).", 6)
+  AboutBlock("|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.", 6)
+  AboutBlock("|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.", 6)
+  AboutBlock("What changed in each build: see the What's New tab.", 12)
   abScroll:EnableMouseWheel(true)
   abScroll:SetScript("OnMouseWheel", function(self, delta)
     local range = self:GetVerticalScrollRange() or 0
@@ -2345,7 +2389,13 @@ local function CreatePanel()
     self:SetVerticalScroll(new)
   end)
   local function SizeAbout()
-    local h = abText:GetStringHeight() or 0
+    -- The stacked blocks' summed height: wrapped string heights
+    -- plus the gaps they were anchored with (the copy boxes are
+    -- fixed-height). Measured, never a fixed page height.
+    local h = 0
+    for _, b in ipairs(abBlocks) do
+      h = h + b.gap + (b.fixed or b.frame:GetStringHeight() or 0)
+    end
     if h > 0 then abChild:SetHeight(h + 4) end
     -- SOP §8: the scrollbar hides when the content fits whole.
     local bar = abScroll.ScrollBar
@@ -2823,12 +2873,12 @@ end
 -- direction, superseding the 2026-12-14 wording on his
 -- word): three short beats say what IMOB does, what
 -- sharing does, and whose choice it is. Title, subtitle,
--- tell-me tick, button labels and the tail line are
--- untouched, and the choice works exactly as before.
--- 0.2.50: the tell-me tick moves down by the choices —
--- it anchors just above the button row, at the body
--- text's left edge, grouped with the decision it
--- qualifies instead of trailing the wording.
+-- button labels and the tail line are untouched, and the
+-- choice works exactly as before. (The tell-me tick that
+-- rode this choice from 0.2.47, moved down by the choices
+-- in 0.2.50, came out in 1.0.1 under Thaxtin's ruling
+-- 2026-12-21: all general chat chatter deleted, no option
+-- ticks in this build; discussable later.)
 -- 0.2.51: the banner stops sitting over the spyglass
 -- and runs through it instead (Thaxtin's live catch,
 -- his mock approved in chat): the band drops to the
@@ -2866,16 +2916,12 @@ end
 -- headings); and the reading block — title, subtitle
 -- and body as one group, their gaps unchanged — is
 -- centred top-to-bottom in the open space between
--- the band and the tick. Nothing else moves.
+-- the band and the choices. Nothing else moves.
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
-local introTell = nil
 local function ShowIntro(revisit)
   if intro then
-    if revisit and introTell then
-      introTell:SetChecked(DB.settings.shareChatLine and true or false)
-    end
     intro:Show()
     return
   end
@@ -2945,34 +2991,35 @@ local function ShowIntro(revisit)
   glass:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
   -- The reading block sits centred top-to-bottom
-  -- (0.2.55, Thaxtin's suggestion, Rose's arithmetic):
+  -- (0.2.55, Thaxtin's suggestion, Rose's arithmetic;
+  -- re-centred 1.0.1 when the tell-me tick came out):
   -- title, subtitle and body as one group, their gaps
   -- as they stood (26 title-to-subtitle, 28 subtitle-
   -- to-body, tops to tops), centred in the open space
-  -- between the band's bottom edge (-66) and the tick's
-  -- top edge (-407 — its foot at bottom 76 plus its 22
-  -- height, in a 505 dialog): open space 341; the group
+  -- between the band's bottom edge (-66) and the button
+  -- row's top edge (-437 — buttons at bottom 44, 24
+  -- high, in a 505 dialog): open space 371; the group
   -- measures 249 (26 + 28 + the body's 11 lines at
-  -- 14pt, ≈195); the slack 92 splits 46 above the title
-  -- and 46 below the body. Title top therefore -112,
-  -- subtitle -138, body -166, body bottom ≈-361. The
-  -- diamond that stood over the title in 0.2.53 is out
-  -- — it crowded the band and competed with the
+  -- 14pt, ≈195); the slack 122 splits 61 above the
+  -- title and 61 below the body. Title top therefore
+  -- -127, subtitle -153, body -181, body bottom ≈-376.
+  -- The diamond that stood over the title in 0.2.53 is
+  -- out — it crowded the band and competed with the
   -- spyglass; the drawn diamond's home is the panel's
   -- section headings, where it stays. The bottom-
-  -- anchored tick, buttons and tail do not move.
+  -- anchored buttons and tail do not move.
   local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -112)
+  title:SetPoint("TOP", 0, -127)
   title:SetText("Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22)
 
   local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  open:SetPoint("TOP", 0, -138)
+  open:SetPoint("TOP", 0, -153)
   open:SetText("Welcome in — your IMOB bank is open.")
   open:SetTextColor(1, 0.87, 0.60)
 
   local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  body:SetPoint("TOPLEFT", 30, -166)
+  body:SetPoint("TOPLEFT", 30, -181)
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
@@ -2980,9 +3027,9 @@ local function ShowIntro(revisit)
   -- GameFontNormal carries, raised 2 in height (12 to
   -- 14), so the three short beats fill the dialog
   -- instead of floating in it. Only the body grows —
-  -- title, subtitle, tick, buttons and tail keep their
-  -- sizes. The bottom-anchored tick and buttons leave
-  -- the grown body a clear run of the dialog's hollow.
+  -- title, subtitle, buttons and tail keep their sizes.
+  -- The bottom-anchored buttons leave the grown body a
+  -- clear run of the dialog's hollow.
   local bodyFace, bodyHeight = body:GetFont()
   if bodyFace and bodyHeight then body:SetFont(bodyFace, bodyHeight + 2) end
   -- The short wording (0.2.49, Thaxtin's text cut — a
@@ -2996,39 +3043,12 @@ local function ShowIntro(revisit)
     "Sharing swaps those deposits with your group and guild, so your bank grows much faster — you can know a mob before you've ever met it.\n\n" ..
     "IMOB collects mob facts only, never anything about you or your character. Collecting is always on. Sharing is your choice.")
 
-  -- The tell-me tick rides the sharing choice (0.2.47,
-  -- defaults talk): asked here, with the choice it belongs
-  -- to, instead of leaving a new player to find it in the
-  -- panel. Built like the panel's own checkboxes; starts
-  -- unticked. Share applies it, Private leaves it off.
-  -- 0.2.50 (Thaxtin's live catch): the tick sits down by
-  -- the choices — anchored just above the button row
-  -- (the buttons stand at bottom 44 and are 24 high, so
-  -- their top edge is 68; the tick's foot at 76 leaves
-  -- an 8 gap above them), its left edge at 30, the body
-  -- text's own left edge.
-  local tellCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
-  tellCheck:SetSize(22, 22)
-  tellCheck:SetPoint("BOTTOMLEFT", intro, "BOTTOMLEFT", 30, 76)
-  local tellLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  tellLabel:SetPoint("LEFT", tellCheck, "RIGHT", 2, 0)
-  tellLabel:SetText("Tell me in chat when my IMOB bank grows from sharing")
-  tellLabel:SetTextColor(0.92, 0.90, 0.84)
-  introTell = tellCheck
-  -- On the /imob popup path the tick starts from the
-  -- player's current setting; on first run it starts
-  -- unticked, as settled in the defaults talk.
-  if revisit then
-    tellCheck:SetChecked(DB.settings.shareChatLine and true or false)
-  end
-
   -- Both buttons are the house kit — HouseButton, the
   -- panel's own button construction — labels verbatim.
   local shareBtn = HouseButton(intro, "Share my deposits", 170)
   shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
   shareBtn:SetScript("OnClick", function()
     DB.settings.share = true
-    DB.settings.shareChatLine = tellCheck:GetChecked() and true or false
     if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
@@ -3037,7 +3057,6 @@ local function ShowIntro(revisit)
   privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
   privBtn:SetScript("OnClick", function()
     DB.settings.share = false
-    DB.settings.shareChatLine = false
     if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")
@@ -3131,12 +3150,13 @@ local function CreateMinimapButton()
   btn:SetScript("OnEnter", function(self)
     local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("IMOB v" .. (GetVersion() or ""), 1, 0.82, 0)
+    GameTooltip:SetText("IMOB " .. (GetVersion() or ""), 1, 0.82, 0)
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
-    GameTooltip:AddLine("Left click: open the panel", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Drag to move the button.", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(" ", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Left click: toggle panel", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine("Left click and hold: drag", 0.7, 0.7, 0.7, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
