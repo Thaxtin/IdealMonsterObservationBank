@@ -1,5 +1,9 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 1.0.1
+
+- A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked.
+
 ## 1.0.0 — 2026-12-19
 
 First published release of Ideal Monster Observation Bank.

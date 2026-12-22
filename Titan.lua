@@ -38,7 +38,7 @@ local function TitanTooltipText()
     string.format("This session: you banked %d · received %d from sharing", banked, received),
     string.format("All time: %d deposits made · %d received", stats.deposited, stats.received),
     " ",
-    "Left click: open the Ideal Monster Observation Bank panel",
+    "Left click: toggle panel",
     "Right click: Options",
   }
   return table.concat(lines, "\n")
@@ -147,7 +147,7 @@ local function CreateTitanButton()
       version = NS.GetVersion(),
       menuText = "Ideal Monster Observation Bank",
       menuTextFunction = TitanPrepareMenu,
-      tooltipTitle = "IMOB v" .. NS.GetVersion(),
+      tooltipTitle = "IMOB " .. (NS.GetVersion() or ""),
       tooltipTextFunction = TitanTooltipText,
       buttonTextFunction = TitanButtonText,
       icon = NS.SPYGLASS,
