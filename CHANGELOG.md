@@ -1,5 +1,10 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 1.1.0
+
+- A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options.
+- Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only.
+
 ## 1.0.1
 
 - A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked.
