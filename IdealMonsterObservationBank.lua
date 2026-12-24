@@ -32,7 +32,12 @@
 -- to mark damage taken, not melee dealt, so the melee style
 -- flags it wrote are cleared and the wire is gone.
 
-local ADDON = "IdealMonsterObservationBank"
+-- The folder name as loaded (first vararg), NOT hardcoded: test builds
+-- run from a T-prefixed folder, and both the ADDON_LOADED check and the
+-- .toc version read must name the copy actually running — hardcoding
+-- read the live folder's version and skipped init under the T copy
+-- (Thaxtin's rig, 2026-12-24: tooltip said 1.0.1, bank read empty).
+local ADDON = (...) or "IdealMonsterObservationBank"
 
 -- ------------------------------------------------------------------
 -- SavedVariables. Account-wide, one table. The guard pattern is the
@@ -78,6 +83,7 @@ local function EnsureDB()
   if type(DB.settings) ~= "table" then DB.settings = {} end
   local s = DB.settings
   if s.share == nil then s.share = false end           -- opt-in, never on by default
+  if s.useDatabase == nil then s.useDatabase = true end -- seed database ON by default, new and existing players (1.1.0, settled 2026-12-22); explicit false never stomped
   if s.seenIntro == nil then s.seenIntro = false end
   if s.showMinimap == nil then s.showMinimap = true end
   if type(s.angle) ~= "number" then s.angle = 205 end
@@ -145,6 +151,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
@@ -242,6 +249,122 @@ local function BankTotals()
   local zc = 0
   for _ in pairs(zones) do zc = zc + 1 end
   return mobs, zc
+end
+
+
+-- ------------------------------------------------------------------
+-- Seed database layer (1.1.0, settled with Thaxtin 2026-12-22).
+-- IMOBDB is a separate load-on-demand module carrying facts only
+-- (no counts, percentages, coin averages or coordinates), woken
+-- here only when the player has the database switched on. The seed
+-- is a READ LAYER under the player's bank, never folded into it:
+-- display reads the player's record first and the seed fills gaps,
+-- player facts win, and unchecking stops seed reads at once —
+-- perfect reversal, seed facts never shared, statement honest.
+-- An absent module is an empty layer, never an error.
+-- ------------------------------------------------------------------
+local function SeedMobs()
+  if not (DB.settings and DB.settings.useDatabase) then return nil end
+  local seed = IdealMonsterObservationBankSeed
+  if type(seed) == "table" and type(seed.mobs) == "table" then
+    return seed.mobs
+  end
+  return nil
+end
+
+local function LoadSeedDatabase()
+  if not (DB.settings and DB.settings.useDatabase) then return end
+  if type(IdealMonsterObservationBankSeed) == "table" then return end
+  local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
+  if load then pcall(load, "IMOBDB") end
+end
+
+-- Seed mobs the player's own bank does not hold yet (statement
+-- card's "Database additions" row); 0 while the database is off.
+local function DatabaseAdditions()
+  local seed = SeedMobs()
+  if not seed then return 0 end
+  local n = 0
+  for name in pairs(seed) do
+    if not DB.mobs[name] then n = n + 1 end
+  end
+  return n
+end
+
+-- The record the tooltip and Bank pane render: the player's own
+-- record with seed facts filling the gaps. Sets union (zones,
+-- casts, styles, flags, drop/skin/gather item lists); scalars and
+-- ranges are the player's where banked, the seed's only where the
+-- player has none; counts, percentages and coin/value figures
+-- come from the player's record alone — seed items carry a 0
+-- count, which the builder renders as no count at all. Neither
+-- source record is mutated. A seed-only mob renders facts with
+-- _seedOnly set, so the counts line stays silent.
+local function DisplayRecord(name)
+  name = PlainString(name)
+  if not name then return nil end
+  local player = DB.mobs[name]
+  local seed = SeedMobs()
+  local seedRec = seed and seed[name] or nil
+  if not seedRec then return player end
+  local out = {}
+  if player then
+    for k, v in pairs(player) do out[k] = v end
+  else
+    out.name = name
+    out._seedOnly = true
+  end
+  for _, k in ipairs({ "ctype", "family", "class", "hpMax", "mpMax",
+    "lvlMin", "lvlMax", "xpMin", "xpMax", "diet", "teaches" }) do
+    if out[k] == nil then out[k] = seedRec[k] end
+  end
+  for _, k in ipairs({ "zones", "casts", "styles", "flags" }) do
+    local merged = {}
+    if type(out[k]) == "table" then
+      for key, v in pairs(out[k]) do merged[key] = v end
+    end
+    if type(seedRec[k]) == "table" then
+      for key, v in pairs(seedRec[k]) do
+        if merged[key] == nil then merged[key] = v end
+      end
+    end
+    out[k] = merged
+  end
+  -- Tameable exclusivity: the player's lore verdict wins whole.
+  if player and type(player.flags) == "table"
+    and (player.flags.tameable or player.flags.notTameable) then
+    out.flags.tameable = player.flags.tameable
+    out.flags.notTameable = player.flags.notTameable
+  end
+  for _, k in ipairs({ "drops", "skinDrops", "gatherDrops" }) do
+    local merged = {}
+    if type(out[k]) == "table" then
+      for item, count in pairs(out[k]) do merged[item] = count end
+    end
+    if type(seedRec[k]) == "table" then
+      for item in pairs(seedRec[k]) do
+        if merged[item] == nil then merged[item] = 0 end
+      end
+    end
+    out[k] = merged
+  end
+  for _, k in ipairs({ "itemQuality", "pitemID" }) do
+    local merged = {}
+    if type(out[k]) == "table" then
+      for key, v in pairs(out[k]) do merged[key] = v end
+    end
+    if type(seedRec[k]) == "table" then
+      for key, v in pairs(seedRec[k]) do
+        if merged[key] == nil then merged[key] = v end
+      end
+    end
+    out[k] = merged
+  end
+  -- Builder nil-tolerance for the tables it indexes directly.
+  for _, k in ipairs({ "pdrops", "pskin", "quality", "loc" }) do
+    if type(out[k]) ~= "table" then out[k] = {} end
+  end
+  return out
 end
 
 -- (StyleLabel and the Fights line were retired in 0.2.33 — see
@@ -1064,7 +1187,8 @@ local function BuildBankLines(rec)
         local hex = rec.itemQuality and rec.itemQuality[items[i]]
           and QualityHex(rec.itemQuality[items[i]])
         if hex then itemName = "|cff" .. hex .. itemName .. "|r" end
-        local right = "x" .. (rec.drops[items[i]] or 1)
+        local dropCount = rec.drops[items[i]] or 0
+        local right = dropCount > 0 and ("x" .. dropCount) or "" -- seed items carry 0: listed, never counted (1.1.0)
         -- Era percentage (0.2.19, row 4): presence over era loots,
         -- shown only once the era has a denominator worth naming.
         if eraLoots >= 10 and rec.pdrops and rec.pdrops[items[i]] then
@@ -1188,7 +1312,8 @@ local function BuildBankLines(rec)
     local gathered = SortedKeysByCount(rec.gatherDrops, 3)
     local parts = {}
     for _, item in ipairs(gathered) do
-      parts[#parts + 1] = item .. " x" .. (rec.gatherDrops[item] or 1)
+      local gatherCount = rec.gatherDrops[item] or 0
+        parts[#parts + 1] = gatherCount > 0 and (item .. " x" .. gatherCount) or item
     end
     Line("Gathered: " .. table.concat(parts, ", "), 0.92, 0.90, 0.84, true)
   end
@@ -1246,7 +1371,7 @@ local function BuildBankLines(rec)
       Double("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
-  if tt.counts then
+  if tt.counts and not rec._seedOnly then
     local countsText = string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0)
     if (rec.ownKills or 0) > 0 then
       countsText = countsText .. string.format(" · yours %d", rec.ownKills)
@@ -1267,7 +1392,7 @@ local function AddBankLines(tooltip, unit)
   if UnitIsPlayer and UnitIsPlayer(unit) then return end
   local name = UnitName and UnitName(unit) or nil
   if not name then return end
-  local rec = GetRecord(name, false)
+  local rec = DisplayRecord(name)
   if not rec then return end
   -- Already-on guard (0.1.6): this client's unit tooltip REBUILDS in
   -- place while it stays up (health ticks during a fight), and each
@@ -2219,17 +2344,28 @@ local function CreatePanel()
       DB.settings.showMinimap = v
       ApplyMinimapVisibility()
     end)
+  -- Seed database tick (1.1.0): live both ways — switching on
+  -- wakes the IMOBDB module, switching off stops seed reads at
+  -- once; no reload either way. Bank list and statement follow.
+  panel.databaseCheck = AddCheck(2, -72, "Use the mob database",
+    function() return DB.settings.useDatabase end,
+    function(v)
+      DB.settings.useDatabase = v
+      if v then LoadSeedDatabase() end
+      if panel.RefreshBankList then panel.RefreshBankList() end
+      RefreshStatement()
+    end)
   -- Section heading on the IRS separator pattern (0.2.25,
   -- Thaxtin's direction from his IRS screenshot): rotated-square
   -- diamond texture, caps title in landmark gold, hairline rule
   -- running right at 0.35 alpha.
   local ttDiamond = opts:CreateTexture(nil, "ARTWORK")
   ttDiamond:SetSize(7, 7)
-  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -89)
+  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -113)
   ttDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
   ttDiamond:SetRotation(math.pi / 4)
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 17, -84)
+  ttHead:SetPoint("TOPLEFT", 17, -108)
   ttHead:SetText("WHAT THE MOB TOOLTIP SHOWS")
   ttHead:SetTextColor(1, 0.83, 0)
   local ttRule = opts:CreateTexture(nil, "ARTWORK")
@@ -2241,7 +2377,7 @@ local function CreatePanel()
     local key = item[1]
     local col = (i <= 9) and 2 or 268
     local row = (i <= 9) and (i - 1) or (i - 10)
-    AddCheck(col, -108 - row * 24, item[2],
+    AddCheck(col, -132 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
   end
@@ -2368,6 +2504,7 @@ local function CreatePanel()
     return box
   end
   AboutBlock("|cffffd200Ideal Monster Observation Bank " .. (GetVersion() or "") .. "|r", 0, "GameFontNormalLarge")
+  AboutBlock("We snitch on mobs so you don't have to.", 4)
   AboutBlock("Thaxtin, author of the Ideal addons", 6)
   AboutBlock("Open with /imob, the minimap spyglass button, or the Titan Panel readout.", 12)
   AboutBlock("For full instructions, questions, or to report a problem, see this addon's page on CurseForge:", 12)
@@ -2442,7 +2579,7 @@ local function CreatePanel()
   -- colours, rows and figures source are unchanged.
   local stmtCard = CreateFrame("Frame", nil, bank, "BackdropTemplate")
   stmtCard:SetPoint("TOPLEFT", 2, 0)
-  stmtCard:SetSize(512, 104)
+  stmtCard:SetSize(512, 121)
   HouseBackdrop(stmtCard, 0.26, 0.05, 0.04, HOUSE_EDGE)
   -- The diamond is a TEXTURE — a square rotated 45°, IRS's
   -- MakeSectionHeader construction read at source. The diamond
@@ -2478,7 +2615,8 @@ local function CreatePanel()
   local stmtZones = StmtRow(-53, "Zones covered")
   local stmtSession = StmtRow(-70, "This session")
   local stmtAllTime = StmtRow(-87, "All time")
-  panel.stmt = { stmtMobs, stmtZones, stmtSession, stmtAllTime }
+  local stmtDatabase = StmtRow(-104, "Database additions")
+  panel.stmt = { stmtMobs, stmtZones, stmtSession, stmtAllTime, stmtDatabase }
   RefreshStatement = function()
     if not panel or not panel.stmt then return end
     local mobs, zones = BankTotals()
@@ -2486,6 +2624,7 @@ local function CreatePanel()
     panel.stmt[2]:SetText(tostring(zones))
     panel.stmt[3]:SetText(string.format("banked %d · received %d", sessionBanked, sessionReceived))
     panel.stmt[4]:SetText(string.format("%d deposited · %d received", DB.stats.deposited, DB.stats.received))
+    panel.stmt[5]:SetText(tostring(DatabaseAdditions()))
   end
 
   local bankSearch = ""
@@ -2495,7 +2634,7 @@ local function CreatePanel()
 
   local bankSearchBox = CreateFrame("EditBox", nil, bank, "BackdropTemplate")
   bankSearchBox:SetSize(196, 24)
-  bankSearchBox:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -112)
+  bankSearchBox:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -129)
   HouseBackdrop(bankSearchBox, 0.10, 0.03, 0.03, HOUSE_EDGE)
   bankSearchBox:SetFontObject("GameFontNormal")
   bankSearchBox:SetTextColor(0.92, 0.90, 0.84)
@@ -2516,7 +2655,7 @@ local function CreatePanel()
   -- What's New scroll shape — the scrollbar shows whenever the
   -- list scrolls and hides only when the whole bank fits.
   local bankList = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
-  bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -144)
+  bankList:SetPoint("TOPLEFT", bank, "TOPLEFT", 4, -161)
   bankList:SetPoint("BOTTOMLEFT", bank, "BOTTOMLEFT", 4, 4)
   bankList:SetWidth(196)
   PlainScrollBar(bankList)
@@ -2581,7 +2720,7 @@ local function CreatePanel()
   -- its frame is 260 wide now (228 to the -28 right anchor),
   -- the list keeps its full 196.
   local bankFacts = CreateFrame("ScrollFrame", nil, bank, "UIPanelScrollFrameTemplate")
-  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -144)
+  bankFacts:SetPoint("TOPLEFT", bank, "TOPLEFT", 228, -161)
   bankFacts:SetPoint("BOTTOMRIGHT", bank, "BOTTOMRIGHT", -28, 4)
   PlainScrollBar(bankFacts)
   local bankFactsChild = CreateFrame("Frame", nil, bankFacts)
@@ -2620,7 +2759,7 @@ local function CreatePanel()
   end
 
   RefreshBankFacts = function()
-    local rec = bankSelected and DB.mobs[bankSelected] or nil
+    local rec = bankSelected and DisplayRecord(bankSelected) or nil
     for _, row in ipairs(bankFactRows) do row:Hide() end
     if not rec then
       bankFactHint:Show()
@@ -2669,6 +2808,15 @@ local function CreatePanel()
   RefreshBankList = function()
     local names = {}
     for name in pairs(DB.mobs) do names[#names + 1] = name end
+    -- Seed-only mobs list and search alongside the player's own
+    -- while the database is on (1.1.0); off, the list is the
+    -- player's bank alone.
+    local seed = SeedMobs()
+    if seed then
+      for name in pairs(seed) do
+        if not DB.mobs[name] then names[#names + 1] = name end
+      end
+    end
     table.sort(names)
     -- The filtered list, in display order.
     local filtered = {}
@@ -2733,10 +2881,16 @@ local function CreatePanel()
     -- banked name, so the pane opens on real facts. (From
     -- 0.2.40 RefreshBankList applies the same rule against the
     -- FILTERED list on every refresh, this one included.)
-    if not bankSelected or not DB.mobs[bankSelected] then
+    if not bankSelected or not DisplayRecord(bankSelected) then
       local first = nil
       for name in pairs(DB.mobs) do
         if not first or name < first then first = name end
+      end
+      local seed = SeedMobs()
+      if seed then
+        for name in pairs(seed) do
+          if not first or name < first then first = name end
+        end
       end
       bankSelected = first
     end
@@ -2746,6 +2900,8 @@ local function CreatePanel()
   end)
   bank:Hide()
   panel.bank = bank
+  panel.RefreshBankList = RefreshBankList
+  panel.RefreshBankFacts = RefreshBankFacts
 
   -- Footer (0.2.22, SOP §12; FINAL FORM 0.2.24, Thaxtin's ruling
   -- 2026-12-19 ~12:23): the credit plus the addon's own name and
@@ -2920,8 +3076,25 @@ end
 local introRevisit = false
 local intro = nil
 local introShowAt = nil
+local function RefreshIntroTeaser()
+  if not (intro and intro.teaser) then return end
+  local mobs = BankTotals()
+  if mobs and mobs > 0 then
+    intro.teaser:SetText(string.format(
+      "Your IMOB bank today: %d mobs banked.", mobs))
+  else
+    intro.teaser:SetText(
+      "Your IMOB bank today: empty. Your first deposit is one fight away.")
+  end
+end
+
 local function ShowIntro(revisit)
   if intro then
+    -- Revisit (/imob popup) reflects the current database setting.
+    if intro.dbCheck then
+      intro.dbCheck:SetChecked(DB.settings.useDatabase and true or false)
+    end
+    RefreshIntroTeaser()
     intro:Show()
     return
   end
@@ -3009,17 +3182,17 @@ local function ShowIntro(revisit)
   -- section headings, where it stays. The bottom-
   -- anchored buttons and tail do not move.
   local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -127)
+  title:SetPoint("TOP", 0, -95)
   title:SetText("Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22)
 
   local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  open:SetPoint("TOP", 0, -153)
+  open:SetPoint("TOP", 0, -121)
   open:SetText("Welcome in — your IMOB bank is open.")
   open:SetTextColor(1, 0.87, 0.60)
 
   local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  body:SetPoint("TOPLEFT", 30, -181)
+  body:SetPoint("TOPLEFT", 30, -149)
   body:SetWidth(420)
   body:SetJustifyH("LEFT")
   body:SetTextColor(0.92, 0.90, 0.84)
@@ -3043,12 +3216,39 @@ local function ShowIntro(revisit)
     "Sharing swaps those deposits with your group and guild, so your bank grows much faster — you can know a mob before you've ever met it.\n\n" ..
     "IMOB collects mob facts only, never anything about you or your character. Collecting is always on. Sharing is your choice.")
 
+  -- Seed database choice (1.1.0, settled 2026-12-22): pre-checked
+  -- — the seed only receives, so it starts ON (sharing, which
+  -- gives, stays the buttons' opt-in below). Either button applies
+  -- the tick exactly as it stands; unchecking starts the player
+  -- empty. The reading block re-centred up (title -95, subtitle
+  -- -121, body -149) so tick and explanation sit in the open
+  -- space with the same slack above the title as below the
+  -- explanation; settled title/subtitle/body/buttons/tail text
+  -- byte-untouched.
+  local dbCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
+  dbCheck:SetSize(22, 22)
+  dbCheck:SetPoint("TOPLEFT", 30, -356)
+  dbCheck:SetChecked(DB.settings.useDatabase and true or false)
+  local dbLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  dbLabel:SetPoint("LEFT", dbCheck, "RIGHT", 2, 0)
+  dbLabel:SetText("Start with the mob database")
+  dbLabel:SetTextColor(0.92, 0.90, 0.84)
+  local dbNote = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  dbNote:SetPoint("TOPLEFT", 54, -382)
+  dbNote:SetWidth(396)
+  dbNote:SetJustifyH("LEFT")
+  dbNote:SetTextColor(0.92, 0.90, 0.84)
+  dbNote:SetText("Hundreds of mobs already seen in WoW Forever — what they are, what they cast, what they drop. Uncheck this to start empty and learn every mob yourself.")
+  intro.dbCheck = dbCheck
+
   -- Both buttons are the house kit — HouseButton, the
   -- panel's own button construction — labels verbatim.
   local shareBtn = HouseButton(intro, "Share my deposits", 170)
   shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
   shareBtn:SetScript("OnClick", function()
     DB.settings.share = true
+    DB.settings.useDatabase = dbCheck:GetChecked() and true or false
+    if DB.settings.useDatabase then LoadSeedDatabase() end
     if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
@@ -3057,6 +3257,8 @@ local function ShowIntro(revisit)
   privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
   privBtn:SetScript("OnClick", function()
     DB.settings.share = false
+    DB.settings.useDatabase = dbCheck:GetChecked() and true or false
+    if DB.settings.useDatabase then LoadSeedDatabase() end
     if not introRevisit then DB.settings.seenIntro = true end
     intro:Hide()
     Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")
@@ -3064,7 +3266,8 @@ local function ShowIntro(revisit)
 
   local teaser = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
   teaser:SetPoint("BOTTOM", 0, 22)
-  teaser:SetText("Your IMOB bank today: empty. Your first deposit is one fight away.")
+  intro.teaser = teaser
+  RefreshIntroTeaser()
   teaser:SetTextColor(0.92, 0.90, 0.84)
 end
 
@@ -3153,7 +3356,6 @@ local function CreateMinimapButton()
     GameTooltip:SetText("IMOB " .. (GetVersion() or ""), 1, 0.82, 0)
     GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
     GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
-    GameTooltip:AddLine(string.format("All time: %d deposits made · %d received", DB.stats.deposited, DB.stats.received), 0.85, 0.85, 0.85, true)
     GameTooltip:AddLine(" ", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Left click: toggle panel", 0.7, 0.7, 0.7, true)
     GameTooltip:AddLine("Left click and hold: drag", 0.7, 0.7, 0.7, true)
@@ -3183,6 +3385,8 @@ NS.TogglePanel = TogglePanel
 NS.SPYGLASS = SPYGLASS
 NS.SessionStats = function() return sessionBanked, sessionReceived end
 NS.GetDB = function() return DB end
+NS.DisplayRecord = DisplayRecord
+NS.DatabaseAdditions = DatabaseAdditions
 
 -- ------------------------------------------------------------------
 -- Events.
@@ -3256,6 +3460,7 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
   elseif event == "PLAYER_LOGIN" then
     AnnounceUpdate() -- before defaults: fresh-install detection (IDLE pattern)
     EnsureDB()
+    LoadSeedDatabase()
     if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
       pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
     elseif RegisterAddonMessagePrefix then

@@ -2,5 +2,8 @@ package-as: IdealMonsterObservationBank
 
 enable-nolib-creation: no
 
+move-folders:
+  IMOBDB: IMOBDB
+
 ignore:
   - .github

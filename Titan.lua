@@ -32,11 +32,9 @@ end
 local function TitanTooltipText()
   local mobs, zones = NS.StatsLines()
   local banked, received = NS.SessionStats()
-  local stats = NS.GetDB().stats
   local lines = {
     string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones),
     string.format("This session: you banked %d · received %d from sharing", banked, received),
-    string.format("All time: %d deposits made · %d received", stats.deposited, stats.received),
     " ",
     "Left click: toggle panel",
     "Right click: Options",
