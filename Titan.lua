@@ -30,15 +30,16 @@ local function TitanButtonText()
 end
 
 local function TitanTooltipText()
-  local mobs, zones = NS.StatsLines()
-  local banked, received = NS.SessionStats()
-  local lines = {
-    string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones),
-    string.format("This session: you banked %d · received %d from sharing", banked, received),
-    " ",
-    "Left click: toggle panel",
-    "Right click: Options",
-  }
+  -- The information block is the core's shared builder (same words,
+  -- same embedded colours as the minimap tooltip — rule 2026-12-24).
+  local lines = {}
+  if NS.TooltipInfoLines then
+    for _, ln in ipairs(NS.TooltipInfoLines()) do lines[#lines + 1] = ln end
+  end
+  lines[#lines + 1] = " "
+  local click = NS.TipClick or "|cffb3b3b3"
+  lines[#lines + 1] = click .. "Left click: toggle panel|r"
+  lines[#lines + 1] = click .. "Right click: Options|r"
   return table.concat(lines, "\n")
 end
 
@@ -96,16 +97,29 @@ end
 -- IMOB had none of the three, so right-click silently opened
 -- nothing (Thaxtin confirmed the failure live on the family's
 -- buttons). This prepare builds the menu from Titan's own helper
--- kit, each call guarded on its own; the open-panel command calls
--- the same NS.TogglePanel the left-click calls.
+-- kit, each call guarded on its own. Entries (1.1.1, Thaxtin
+-- 2026-12-24): the two behaviour ticks only, exact panel labels,
+-- cream — NO open entry, left click already toggles the panel.
+-- Titan's standard block rides under our ticks; the hosted menu
+-- background is Titan's own (flagged gap, accepted).
 local function TitanPrepareMenu()
   if type(TitanPanelRightClickMenu_AddTitle) == "function" then
     TitanPanelRightClickMenu_AddTitle("Ideal Monster Observation Bank")
   end
-  if type(TitanPanelRightClickMenu_AddCommand) == "function" then
-    TitanPanelRightClickMenu_AddCommand("Open the bank panel", "open", function()
-      NS.TogglePanel()
-    end)
+  if type(TitanPanelRightClickMenu_AddButton) == "function" then
+    local db = NS.GetDB and NS.GetDB() or nil
+    local settings = (type(db) == "table" and type(db.settings) == "table")
+      and db.settings or {}
+    local info = {}
+    info.text = "|cffebe6d6Share my deposits with group and guild|r"
+    info.checked = settings.share and true or false
+    info.func = function() if NS.FlipShare then NS.FlipShare() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Use the mob database|r"
+    info.checked = settings.useDatabase and true or false
+    info.func = function() if NS.FlipDatabase then NS.FlipDatabase() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
   end
   if type(TitanPanelRightClickMenu_AddControlVars) == "function" then
     -- Titan's standard block (0.2.30, Thaxtin's direction: the
@@ -145,7 +159,7 @@ local function CreateTitanButton()
       version = NS.GetVersion(),
       menuText = "Ideal Monster Observation Bank",
       menuTextFunction = TitanPrepareMenu,
-      tooltipTitle = "IMOB " .. (NS.GetVersion() or ""),
+      tooltipTitle = "|cffffd100IMOB " .. (NS.GetVersion() or "") .. "|r",  -- gold header embedded, same as minimap (rule 2026-12-24)
       tooltipTextFunction = TitanTooltipText,
       buttonTextFunction = TitanButtonText,
       icon = NS.SPYGLASS,

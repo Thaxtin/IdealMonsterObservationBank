@@ -151,6 +151,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.1", "Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
@@ -1910,6 +1911,31 @@ end
 local RefreshStatement = function() end
 local ApplyMinimapVisibility = function() end
 
+-- The two behaviour writes every surface shares (1.1.1, Thaxtin
+-- 2026-12-24): panel ticks and both right-click menus land here,
+-- so each writes exactly what the others write, same store, live
+-- both ways, open panel ticks redrawn at once.
+local function SyncPanelChecks()
+  if panel and panel.checks then
+    for _, cb in ipairs(panel.checks) do
+      if cb.imobGet then cb:SetChecked(cb.imobGet()) end
+    end
+  end
+end
+local function SetShare(v)
+  DB.settings.share = v and true or false
+  SyncPanelChecks()
+end
+local function SetDatabase(v)
+  DB.settings.useDatabase = v and true or false
+  if DB.settings.useDatabase then LoadSeedDatabase() end
+  if panel and panel.RefreshBankList then panel.RefreshBankList() end
+  RefreshStatement()
+  SyncPanelChecks()
+end
+local function FlipShare() SetShare(not DB.settings.share) end
+local function FlipDatabase() SetDatabase(not DB.settings.useDatabase) end
+
 local function HouseButton(parent, text, w)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
   b:SetSize(w or 150, 24)
@@ -2337,7 +2363,7 @@ local function CreatePanel()
 
   AddCheck(2, -24, "Share my deposits with group and guild",
     function() return DB.settings.share end,
-    function(v) DB.settings.share = v end)
+    function(v) SetShare(v) end)
   panel.minimapCheck = AddCheck(2, -48, "Show the minimap button",
     function() return DB.settings.showMinimap end,
     function(v)
@@ -2349,12 +2375,7 @@ local function CreatePanel()
   -- once; no reload either way. Bank list and statement follow.
   panel.databaseCheck = AddCheck(2, -72, "Use the mob database",
     function() return DB.settings.useDatabase end,
-    function(v)
-      DB.settings.useDatabase = v
-      if v then LoadSeedDatabase() end
-      if panel.RefreshBankList then panel.RefreshBankList() end
-      RefreshStatement()
-    end)
+    function(v) SetDatabase(v) end)
   -- Section heading on the IRS separator pattern (0.2.25,
   -- Thaxtin's direction from his IRS screenshot): rotated-square
   -- diamond texture, caps title in landmark gold, hairline rule
@@ -3295,6 +3316,38 @@ local function StatsLines()
   return mobs, zones
 end
 
+-- Button tooltip colours ride inside the shared lines (rule
+-- 2026-12-24: identical on minimap and Titan; Titan renders plain
+-- text in its own gold, so per-surface AddLine colours could never
+-- match). Cream information, grey click lines, gold header.
+local TIP_INFO = "|cffebe6d6"
+local TIP_CLICK = "|cffb3b3b3"
+local function TooltipInfoLines()
+  local mobs, zones = StatsLines()
+  return {
+    TIP_INFO .. string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones) .. "|r",
+    TIP_INFO .. string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived) .. "|r",
+  }
+end
+
+-- The right-click menu entries (1.1.1, Thaxtin 2026-12-24): the
+-- two behaviour ticks only, exact panel labels, cream. NO open
+-- entry — left click already toggles the panel. Checked state
+-- reads the store at menu-open time.
+local MENU_CREAM = "|cffebe6d6"
+local function AddOptionsEntries()
+  local info = UIDropDownMenu_CreateInfo()
+  info.text = MENU_CREAM .. "Share my deposits with group and guild|r"
+  info.checked = DB.settings.share and true or false
+  info.func = function() FlipShare() end
+  UIDropDownMenu_AddButton(info)
+  info = UIDropDownMenu_CreateInfo()
+  info.text = MENU_CREAM .. "Use the mob database|r"
+  info.checked = DB.settings.useDatabase and true or false
+  info.func = function() FlipDatabase() end
+  UIDropDownMenu_AddButton(info)
+end
+
 local function CreateMinimapButton()
   if minimapBtn then return end
   local btn = CreateFrame("Button", "IdealMonsterObservationBankMinimapButton", Minimap)
@@ -3339,26 +3392,49 @@ local function CreateMinimapButton()
     DB.settings.angle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
     PlaceButton()
   end)
-  -- No minimap right-click menu (0.2.46, Thaxtin's ruling
-  -- 2026-12-19): the menu the publish build carried (0.2.37)
-  -- held one entry, "Open the bank panel" — a duplicate of
-  -- the left click, redundant by his word. It is removed
-  -- whole: a right click on the button does nothing. (Its
-  -- hide entry was already removed in 0.2.39 — the panel's
-  -- "Show the minimap button" tick is the only hide.)
-  -- /imob always opens the panel.
+  -- Right-click menu (1.1.1, Thaxtin 2026-12-24, superseding the
+  -- 0.2.46 empty-menu exception): the two behaviour ticks, no open
+  -- entry (left click toggles the panel), no hide entry (the panel
+  -- tick is the minimap button's only hide). Construction on the
+  -- peer-proven UIDropDownMenu pattern (IDLE); family dress —
+  -- cream entries, solid dark background on our own menu.
+  local minimapMenu
+  local function ToggleMinimapMenu()
+    if not minimapMenu then
+      minimapMenu = CreateFrame("Frame", "IdealMonsterObservationBankMinimapMenu", UIParent, "UIDropDownMenuTemplate")
+      UIDropDownMenu_Initialize(minimapMenu, function()
+        AddOptionsEntries()
+      end)
+    end
+    ToggleDropDownMenu(1, nil, minimapMenu, btn, 0, 0)
+    -- Solid dark background, house edge (guarded: the dropdown
+    -- list frame is the client's, dress only if it is there).
+    local list = _G.DropDownList1
+    if list and list.SetBackdrop then
+      pcall(function()
+        list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+          edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        list:SetBackdropColor(0.04, 0.04, 0.04, 0.97)
+        list:SetBackdropBorderColor(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
+      end)
+    end
+  end
   btn:SetScript("OnClick", function(self, button)
-    if button == "LeftButton" then TogglePanel() end
+    if button == "RightButton" then
+      GameTooltip:Hide()
+      ToggleMinimapMenu()
+    elseif button == "LeftButton" then TogglePanel() end
   end)
   btn:SetScript("OnEnter", function(self)
-    local mobs, zones = StatsLines()
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:SetText("IMOB " .. (GetVersion() or ""), 1, 0.82, 0)
-    GameTooltip:AddLine(string.format("IMOB bank: %d mobs banked · %d zones covered", mobs, zones), 1, 1, 1, true)
-    GameTooltip:AddLine(string.format("This session: you banked %d · received %d from sharing", sessionBanked, sessionReceived), 0.85, 0.85, 0.85, true)
-    GameTooltip:AddLine(" ", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Left click: toggle panel", 0.7, 0.7, 0.7, true)
-    GameTooltip:AddLine("Left click and hold: drag", 0.7, 0.7, 0.7, true)
+    for _, ln in ipairs(TooltipInfoLines()) do
+      GameTooltip:AddLine(ln, 1, 1, 1, true)
+    end
+    GameTooltip:AddLine(" ", 1, 1, 1, true)
+    GameTooltip:AddLine(TIP_CLICK .. "Left click: toggle panel|r", 1, 1, 1, true)
+    GameTooltip:AddLine(TIP_CLICK .. "Left click and hold: drag|r", 1, 1, 1, true)
+    GameTooltip:AddLine(TIP_CLICK .. "Right click: Options|r", 1, 1, 1, true)
     GameTooltip:Show()
   end)
   btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -3385,6 +3461,10 @@ NS.TogglePanel = TogglePanel
 NS.SPYGLASS = SPYGLASS
 NS.SessionStats = function() return sessionBanked, sessionReceived end
 NS.GetDB = function() return DB end
+NS.TooltipInfoLines = TooltipInfoLines
+NS.TipClick = TIP_CLICK
+NS.FlipShare = FlipShare
+NS.FlipDatabase = FlipDatabase
 NS.DisplayRecord = DisplayRecord
 NS.DatabaseAdditions = DatabaseAdditions
 

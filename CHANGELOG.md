@@ -1,5 +1,9 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 1.1.1
+
+- Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface.
+
 ## 1.1.0
 
 - A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options.
