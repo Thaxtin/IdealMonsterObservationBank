@@ -151,6 +151,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,068 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
   { "1.1.1", "Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },
@@ -1070,11 +1071,16 @@ end
 -- ONE source for what a record renders as. The GameTooltip path
 -- (AddBankLines, below) and the panel's Bank tab both consume
 -- these descriptors, so the pane can never drift from the
--- tooltip. A descriptor is { left, right, r, g, b, rr, gg, bb,
+-- tooltip. The ONE deliberate split (1.1.2, Thaxtin 2026-12-25):
+-- dropCap — the tooltip caps drops at four plus "+N more drops
+-- — search the IMOB Bank" (space
+-- is tight there); the Bank pane passes no cap and lists every
+-- drop, because "+N more" you can never see is lame. Same facts,
+-- same order, both surfaces otherwise. A descriptor is { left, right, r, g, b, rr, gg, bb,
 -- wrap }: right nil means a full-width line in r/g/b (wrap is
 -- its wrap flag); otherwise a two-column line, left text in
 -- r/g/b and right text in rr/gg/bb.
-local function BuildBankLines(rec)
+local function BuildBankLines(rec, dropCap)
   local tt = DB.settings.tt
   local lines = {}
   local function Line(text, r, g, b, wrap)
@@ -1176,7 +1182,7 @@ local function BuildBankLines(rec)
       -- than the game world behind it. A header line, then one
       -- line per item: name left in its quality colour, count
       -- (and era percentage past the gate) right. Same cap.
-      local shown = math.min(#items, 4)
+      local shown = dropCap and math.min(#items, dropCap) or #items
       local eraLoots = rec.loots or 0
       Line("Drops seen:", 1, 0.82, 0.35)
       for i = 1, shown do
@@ -1199,7 +1205,7 @@ local function BuildBankLines(rec)
         Double(itemName, right, 0.9, 0.9, 0.9, 1, 1, 1)
       end
       if #items > shown then
-        Line("+" .. (#items - shown) .. " more", 0.92, 0.90, 0.84)
+        Line("+" .. (#items - shown) .. " more drops — search the IMOB Bank", 0.92, 0.90, 0.84)
       end
     end
     -- Quality overview (0.2.19, row 8): coloured per-quality slot
@@ -1415,7 +1421,7 @@ local function AddBankLines(tooltip, unit)
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
   tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
-  for _, line in ipairs(BuildBankLines(rec)) do
+  for _, line in ipairs(BuildBankLines(rec, 4)) do
     if line.right ~= nil then
       tooltip:AddDoubleLine(line.left, line.right,
         line.r, line.g, line.b, line.rr, line.gg, line.bb)
@@ -3259,7 +3265,7 @@ local function ShowIntro(revisit)
   dbNote:SetWidth(396)
   dbNote:SetJustifyH("LEFT")
   dbNote:SetTextColor(0.92, 0.90, 0.84)
-  dbNote:SetText("Hundreds of mobs already seen in WoW Forever — what they are, what they cast, what they drop. Uncheck this to start empty and learn every mob yourself.")
+  dbNote:SetText("Over a thousand mobs already seen in WoW Forever — what they are, what they cast, what they drop. Uncheck this to start empty and learn every mob yourself.")
   intro.dbCheck = dbCheck
 
   -- Both buttons are the house kit — HouseButton, the
@@ -3409,14 +3415,19 @@ local function CreateMinimapButton()
     ToggleDropDownMenu(1, nil, minimapMenu, btn, 0, 0)
     -- Solid dark background, house edge (guarded: the dropdown
     -- list frame is the client's, dress only if it is there).
+    -- DropDownList1 itself carries no BackdropTemplate
+    -- (UIDropDownListTemplate, client source) — dressing it
+    -- directly silently no-ops. Its MenuBackdrop child does the
+    -- painting, via TooltipBackdropTemplateMixin:SetBackdropColor
+    -- (ITCH family lesson, HQ relay 2026-12-24).
     local list = _G.DropDownList1
-    if list and list.SetBackdrop then
-      pcall(function()
-        list:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
-          edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        list:SetBackdropColor(0.04, 0.04, 0.04, 0.97)
-        list:SetBackdropBorderColor(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
-      end)
+    local backdrop = list and list.MenuBackdrop
+    if backdrop and backdrop.SetBackdropColor then
+      pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
+    end
+    if backdrop and backdrop.SetBackdropBorderColor then
+      pcall(backdrop.SetBackdropBorderColor, backdrop,
+        HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
     end
   end
   btn:SetScript("OnClick", function(self, button)
