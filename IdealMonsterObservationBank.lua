@@ -151,7 +151,7 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
-  { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,022 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
+  { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,068 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
   { "1.1.1", "Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },

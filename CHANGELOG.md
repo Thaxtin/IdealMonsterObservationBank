@@ -3,7 +3,7 @@
 ## 1.1.2
 
 - The Bank tab now lists every drop a mob has shown — no more "+N more" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest.
-- The mob database is refreshed, now 1,022 mobs seen in WoW Forever.
+- The mob database is refreshed, now 1,068 mobs seen in WoW Forever.
 - The right-click menu wears its proper dark dress.
 
 ## 1.1.1
