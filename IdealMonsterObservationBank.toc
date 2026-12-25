@@ -2,7 +2,7 @@
 ## Title: Ideal Monster Observation Bank
 ## Notes: We snitch on mobs so you don't have to.
 ## Author: Thaxtin
-## Version: 1.1.0
+## Version: 1.1.2
 ## X-Curse-Project-ID: 1888179
 ## X-Wago-ID: mKO5rPNx
 ## IconTexture: Interface\AddOns\IdealMonsterObservationBank\IdealSeal
