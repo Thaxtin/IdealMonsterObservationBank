@@ -5,6 +5,7 @@
 ## Version: 1.1.2
 ## X-Curse-Project-ID: 1888179
 ## X-Wago-ID: mKO5rPNx
+## X-WoWI-ID: 27406
 ## IconTexture: Interface\AddOns\IdealMonsterObservationBank\IdealSeal
 ## OptionalDeps: Titan
 ## SavedVariables: IdealMonsterObservationBankDB
