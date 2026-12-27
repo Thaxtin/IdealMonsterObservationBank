@@ -151,10 +151,10 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.3", "A leaner mob tooltip — loot quality and the money figures each fold into one line, the tooltip shows the top three drops, and its seen/killed/looted line is yours personally. Same facts, far less wall; the Bank tab still shows the full breakdown." },
   { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,068 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
   { "1.1.1", "Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
-  { "1.0.1", "A tidier About page, button tooltips in the family shape, and the update notice in chat is gone — IMOB no longer prints anything unasked." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
 
@@ -183,7 +183,7 @@ end
 local function NewRecord(name)
   return {
     name = name,
-    sight = 0, kills = 0, ownKills = 0,
+    sight = 0, kills = 0, ownKills = 0, ownSight = 0, ownLoots = 0,
     zones = {}, casts = {}, styles = {},
     drops = {}, skinDrops = {},
     flags = {},
@@ -226,6 +226,8 @@ local function GetRecord(name, create)
     if type(rec.sight) ~= "number" then rec.sight = 0 end
     if type(rec.kills) ~= "number" then rec.kills = 0 end
     if type(rec.ownKills) ~= "number" then rec.ownKills = 0 end
+    if type(rec.ownSight) ~= "number" then rec.ownSight = 0 end
+    if type(rec.ownLoots) ~= "number" then rec.ownLoots = 0 end
   end
   return rec
 end
@@ -483,6 +485,9 @@ local function RecordSighting(unit)
     -- same mob, moments later: facts below still refresh, count stands
   else
     rec.sight = rec.sight + 1
+    -- Personal sightings (1.1.3): local-only like ownKills,
+    -- never serialised/shared/merged; counts from this build.
+    rec.ownSight = (rec.ownSight or 0) + 1
     if sightGUID then lastSightGUID, lastSightAt = sightGUID, nowS end
   end
   local zone = ZoneName()
@@ -857,6 +862,7 @@ local function OnLootOpened()
     rec.skins = (rec.skins or 0) + 1
   elseif not gathering then
     rec.loots = (rec.loots or 0) + 1
+    rec.ownLoots = (rec.ownLoots or 0) + 1
   end
   local changed = true
   local presence, sawMoney, clothSeen = {}, false, false
@@ -1072,7 +1078,7 @@ end
 -- (AddBankLines, below) and the panel's Bank tab both consume
 -- these descriptors, so the pane can never drift from the
 -- tooltip. The ONE deliberate split (1.1.2, Thaxtin 2026-12-25):
--- dropCap — the tooltip caps drops at four plus "+N more drops
+-- dropCap — the tooltip caps drops at three plus "+N more drops
 -- — search the IMOB Bank" (space
 -- is tight there); the Bank pane passes no cap and lists every
 -- drop, because "+N more" you can never see is lame. Same facts,
@@ -1080,9 +1086,15 @@ end
 -- wrap }: right nil means a full-width line in r/g/b (wrap is
 -- its wrap flag); otherwise a two-column line, left text in
 -- r/g/b and right text in rr/gg/bb.
-local function BuildBankLines(rec, dropCap)
+-- compact (1.1.3, Thaxtin 2026-12-27 — the tooltip had grown
+-- ridiculous): tooltip-only compression, same facts fewer lines.
+-- Loot quality folds to one line, coin/vendor/auction fold to
+-- one money line; the Bank pane passes no compact flag and
+-- keeps the full breakdown. Ticks still gate every part.
+local function BuildBankLines(rec, dropCap, compact)
   local tt = DB.settings.tt
   local lines = {}
+  local moneyParts = {}
   local function Line(text, r, g, b, wrap)
     lines[#lines + 1] = { left = text, r = r, g = g, b = b, wrap = wrap }
   end
@@ -1214,19 +1226,36 @@ local function BuildBankLines(rec, dropCap)
     -- Downward from 0.2.29, same reason as the drops: the joined
     -- one-liner was the next width bomb waiting past the gate.
     if (rec.loots or 0) >= 10 then
-      local qshown = false
-      for q = 6, 1, -1 do
-        local count = rec.quality and rec.quality[q] or 0
-        if count > 0 then
-          if not qshown then
-            Line("Loot quality:", 0.9, 0.9, 0.9)
-            qshown = true
+      if compact then
+        local parts = {}
+        for q = 6, 1, -1 do
+          local count = rec.quality and rec.quality[q] or 0
+          if count > 0 then
+            local pct = math.min(100, math.ceil(count / rec.loots * 100))
+            local text = pct .. "% " .. string.lower(QUALITY_NAMES[q] or "")
+            local hex = QualityHex(q)
+            if hex then text = "|cff" .. hex .. text .. "|r" end
+            parts[#parts + 1] = text
           end
-          local pct = math.min(100, math.ceil(count / rec.loots * 100))
-          local text = (QUALITY_NAMES[q] or "")
-          local hex = QualityHex(q)
-          if hex then text = "|cff" .. hex .. text .. "|r" end
-          Double(text, count .. " (" .. pct .. "%)", 0.9, 0.9, 0.9, 1, 1, 1)
+        end
+        if #parts > 0 then
+          Line("Loot: " .. table.concat(parts, " · "), 0.9, 0.9, 0.9, true)
+        end
+      else
+        local qshown = false
+        for q = 6, 1, -1 do
+          local count = rec.quality and rec.quality[q] or 0
+          if count > 0 then
+            if not qshown then
+              Line("Loot quality:", 0.9, 0.9, 0.9)
+              qshown = true
+            end
+            local pct = math.min(100, math.ceil(count / rec.loots * 100))
+            local text = (QUALITY_NAMES[q] or "")
+            local hex = QualityHex(q)
+            if hex then text = "|cff" .. hex .. text .. "|r" end
+            Double(text, count .. " (" .. pct .. "%)", 0.9, 0.9, 0.9, 1, 1, 1)
+          end
         end
       end
     end
@@ -1263,7 +1292,11 @@ local function BuildBankLines(rec, dropCap)
       if g > 0 then bits[#bits + 1] = g .. "g" end
       if s > 0 then bits[#bits + 1] = s .. "s" end
       if c > 0 or #bits == 0 then bits[#bits + 1] = c .. "c" end
-      Double("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
+      if compact then
+        moneyParts[#moneyParts + 1] = "Coin " .. table.concat(bits, " ")
+      else
+        Double("Coin (average)", table.concat(bits, " "), 0.9, 0.9, 0.9, 1, 1, 1)
+      end
     end
   end
   if tt.value and (rec.loots or 0) > 0 then
@@ -1273,7 +1306,11 @@ local function BuildBankLines(rec, dropCap)
     -- panel tick's own words (label settled 0.2.47).
     local total = ((rec.pcopper or 0) + (rec.pitemValue or 0)) / rec.loots
     if total > 0 then
-      Double("Average vendor value per kill", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
+      if compact then
+        moneyParts[#moneyParts + 1] = "vendor " .. MoneyText(total)
+      else
+        Double("Average vendor value per kill", MoneyText(total), 0.9, 0.9, 0.9, 1, 1, 1)
+      end
     end
     -- Auction value (0.2.19): expected auction worth per loot,
     -- priced LIVE from the player's own pricing addon and labelled
@@ -1291,12 +1328,19 @@ local function BuildBankLines(rec, dropCap)
           end
         end
         if any and sum > 0 then
-          Double("Auction (" .. provider.short .. ")",
-            MoneyText(sum / rec.loots), 0.9, 0.9, 0.9, 1, 1, 1)
+          if compact then
+            moneyParts[#moneyParts + 1] = "AH " .. MoneyText(sum / rec.loots)
+          else
+            Double("Auction (" .. provider.short .. ")",
+              MoneyText(sum / rec.loots), 0.9, 0.9, 0.9, 1, 1, 1)
+          end
           break
         end
       end
     end
+  end
+  if compact and #moneyParts > 0 then
+    Line(table.concat(moneyParts, " · "), 0.9, 0.9, 0.9, true)
   end
   if tt.skin and rec.flags.skinnable then
     local skins = SortedKeysByCount(rec.skinDrops, 2)
@@ -1379,17 +1423,40 @@ local function BuildBankLines(rec, dropCap)
     end
   end
   if tt.counts and not rec._seedOnly then
-    local countsText = string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0)
-    if (rec.ownKills or 0) > 0 then
-      countsText = countsText .. string.format(" · yours %d", rec.ownKills)
-    end
-    if (rec.loots or 0) > 0 then
-      countsText = countsText .. string.format(" · Looted %d", rec.loots)
-      if (rec.emptyLoots or 0) > 0 then
-        countsText = countsText .. string.format(" (%d empty)", rec.emptyLoots)
+    if compact then
+      -- Tooltip counts are PERSONAL (1.1.3, Thaxtin 2026-12-27):
+      -- own seen/killed/looted only; bank-wide trust numbers
+      -- live in the Bank pane. Omitted entirely when the player
+      -- has no personal history (seed-only included). Parts
+      -- with no tracked count yet are left out, never invented:
+      -- ownSight/ownLoots count from 1.1.3 forward, ownKills
+      -- from 0.2.28.
+      local parts = {}
+      if (rec.ownSight or 0) > 0 then
+        parts[#parts + 1] = string.format("Seen %d", rec.ownSight)
       end
+      if (rec.ownKills or 0) > 0 then
+        parts[#parts + 1] = string.format("killed %d", rec.ownKills)
+      end
+      if (rec.ownLoots or 0) > 0 then
+        parts[#parts + 1] = string.format("looted %d", rec.ownLoots)
+      end
+      if #parts > 0 then
+        Line(table.concat(parts, " · "), 0.6, 0.6, 0.6)
+      end
+    else
+      local countsText = string.format("Seen %d · Killed %d", rec.sight or 0, rec.kills or 0)
+      if (rec.ownKills or 0) > 0 then
+        countsText = countsText .. string.format(" · yours %d", rec.ownKills)
+      end
+      if (rec.loots or 0) > 0 then
+        countsText = countsText .. string.format(" · Looted %d", rec.loots)
+        if (rec.emptyLoots or 0) > 0 then
+          countsText = countsText .. string.format(" (%d empty)", rec.emptyLoots)
+        end
+      end
+      Line(countsText, 0.6, 0.6, 0.6)
     end
-    Line(countsText, 0.6, 0.6, 0.6)
   end
   return lines
 end
@@ -1421,7 +1488,7 @@ local function AddBankLines(tooltip, unit)
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
   tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
-  for _, line in ipairs(BuildBankLines(rec, 4)) do
+  for _, line in ipairs(BuildBankLines(rec, 3, true)) do
     if line.right ~= nil then
       tooltip:AddDoubleLine(line.left, line.right,
         line.r, line.g, line.b, line.rr, line.gg, line.bb)
@@ -2504,15 +2571,22 @@ local function CreatePanel()
     return fs
   end
   local function AboutCopyBox(url, gap)
-    local box = CreateFrame("EditBox", nil, abChild)
+    local box = CreateFrame("EditBox", nil, abChild, "BackdropTemplate")
     box:SetSize(472, 18)
     box:SetFontObject("GameFontNormal")
     box:SetTextColor(1, 0.87, 0.60)
     box:SetJustifyH("LEFT")
+    box:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8",
+      edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    box:SetBackdropColor(0.05, 0.04, 0.03, 1)
+    box:SetBackdropBorderColor(0.85, 0.65, 0.25, 1)
+    box:SetTextInsets(4, 4, 0, 0)
     box:SetAutoFocus(false)
     box:SetText(url)
     box:SetCursorPosition(0)
     box:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:SetScript("OnMouseUp", function(self) self:HighlightText() end)
+    box:SetScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     box:SetScript("OnTextChanged", function(self)
@@ -2541,8 +2615,11 @@ local function CreatePanel()
   AboutCopyBox("https://www.curseforge.com/members/IdealThaxtin", 4)
   AboutBlock("|cffffd200Ideal Reminder System (IRS)|r — Buff, weapon-enchant and item reminders for WoW Forever. Auto class presets, party Soulstone tracking, and click-to-add custom reminders — no IDs to type.", 8)
   AboutBlock("|cffffd200Ideal Dungeon Level Explorer (IDLE)|r — dungeon timing at a glance: the level you can pick up ALL of a dungeon's quests, and the level you can realistically complete them all. Opens from its minimap button (the Dungeon Finder eye).", 6)
-  AboutBlock("|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Your gold, day by day: today's net, yesterday, this week and this month, every character's balance and the all-characters total.", 6)
+  AboutBlock("|cffffd200Ideal Talent Comparison Helper (ITCH)|r — Shows you, in plain English, exactly what a talent or Legacy build does — every effect, with real numbers — and compares two builds side by side so you can see what you would gain and what you would lose.", 6)
+  AboutBlock("|cffffd200Ideal Gold Overview, Live Display (IGOLD)|r — Goblin-grade accounting. Today's net, yesterday, this week and this month, every character's balance and the all-characters total.", 6)
   AboutBlock("|cffffd200Ideal One-Click Purveyor, Evaluator & Net (IOPEN)|r — Shows whether the profession items in your bags are worth more disenchanted or sold — labelled prices on every bag tooltip, and one click to process them.", 6)
+  AboutBlock("|cffffd200Ideal Detailed Analysis & Threat Analyzer (IDATA)|r — Damage, threat and loot-roll meters, with threat on every nameplate.", 6)
+  AboutBlock("|cffffd200Ideal Echoed Chat History, On Return (IECHO)|r — Restores your chat history in the chat window after a reload or relog — in colour, with a gold divider marking where restored lines end and live chat begins.", 6)
   AboutBlock("What changed in each build: see the What's New tab.", 12)
   abScroll:EnableMouseWheel(true)
   abScroll:SetScript("OnMouseWheel", function(self, delta)
