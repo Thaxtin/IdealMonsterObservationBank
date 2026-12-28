@@ -1,5 +1,32 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 1.1.5
+
+- Killed counts tell the truth: your personal killed only counts mobs you or your pet actually killed. A mob you merely targeted while someone else killed it no longer credits you, and party kills count for the bank, not as yours personally.
+- The Bank tab always shows the full record now: tooltip options govern the tooltip only. Untick Loot drops and quality and the Bank pane still lists every drop, loot quality and coin.
+
+## 1.1.4
+
+- The mob tooltip's personal line drops "seen" — mousing over a mob inflated it — and now reads your own killed and looted only. Bank-wide counts stay in the Bank tab.
+- Auto-looted corpses now count toward looted and drop percentages — they were slipping past uncounted.
+- New "Compact loot" option, on by default: tooltip shows top three drops. Untick it and the tooltip shows the whole drop table.
+- Skinnable and Tameable join Compact loot on both right-click menus — profession ticks flip by character.
+- The dead Health and Mana tooltip options are removed — the client hides hostile health; those lines now simply show whenever the bank knows.
+
+## 1.1.3
+
+- A leaner mob tooltip — loot quality and the money figures (coin, vendor, auction) each fold into one line, the tooltip shows the top three drops, and its seen/killed/looted line is yours personally (bank-wide counts stay in the Bank tab). Same facts, far less wall; the Bank tab still shows the full breakdown.
+
+## 1.1.2
+
+- The Bank tab now lists every drop a mob has shown — no more "+N more" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest.
+- The mob database is refreshed, now 1,068 mobs seen in WoW Forever.
+- The right-click menu wears its proper dark dress.
+
+## 1.1.1
+
+- Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface.
+
 ## 1.1.0
 
 - A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options.
