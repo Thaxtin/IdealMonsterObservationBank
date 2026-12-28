@@ -98,7 +98,7 @@ end
 -- nothing (Thaxtin confirmed the failure live on the family's
 -- buttons). This prepare builds the menu from Titan's own helper
 -- kit, each call guarded on its own. Entries (1.1.1, Thaxtin
--- 2026-12-24): the two behaviour ticks only, exact panel labels,
+-- 2026-12-24): the behaviour ticks only, exact panel labels,
 -- cream — NO open entry, left click already toggles the panel.
 -- Titan's standard block rides under our ticks; the hosted menu
 -- background is Titan's own (flagged gap, accepted).
@@ -119,6 +119,21 @@ local function TitanPrepareMenu()
     info.text = "|cffebe6d6Use the mob database|r"
     info.checked = settings.useDatabase and true or false
     info.func = function() if NS.FlipDatabase then NS.FlipDatabase() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Compact loot|r"
+    info.checked = not (type(settings.tt) == "table" and settings.tt.compactLoot == false)
+    info.func = function() if NS.FlipCompactLoot then NS.FlipCompactLoot() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Skinnable|r"
+    info.checked = not (type(settings.tt) == "table" and settings.tt.skin == false)
+    info.func = function() if NS.FlipSkin then NS.FlipSkin() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Tameable, and its pet ability|r"
+    info.checked = type(settings.tt) == "table" and settings.tt.beast and true or false
+    info.func = function() if NS.FlipBeast then NS.FlipBeast() end end
     pcall(TitanPanelRightClickMenu_AddButton, info)
   end
   if type(TitanPanelRightClickMenu_AddControlVars) == "function" then
@@ -205,6 +220,15 @@ local function CreateTitanButton()
         pcall(TitanPanelButton_OnClick, self, button)
       end
     end)
+    -- (SOP section 27) Red T badge on the Titan icon,
+    -- T staging identity only. Copied: IRS Titan.lua.
+    if NS.IsTestBuild and NS.IsTestBuild() then
+      local badge = btn:CreateFontString(nil,
+        "OVERLAY", "GameFontNormalLarge")
+      badge:SetPoint("BOTTOMLEFT", btn,
+        "BOTTOMLEFT", 10, -2)
+      badge:SetText("|cffff0000T|r")
+    end
     titanButton = btn
   end)
   if not ok then titanButton = nil end

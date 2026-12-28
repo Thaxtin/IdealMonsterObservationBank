@@ -1,6 +1,6 @@
 # Ideal Monster Observation Bank
 
-**Status:** v1.1.3 — current build 1.1.3, for WoW Forever 1.60.1.
+**Status:** v1.1.4 — current build 1.1.4, for WoW Forever 1.60.1.
 
 **Ideal Monster Observation Bank (IMOB) — the truth about mobs, learned from real play.**
 

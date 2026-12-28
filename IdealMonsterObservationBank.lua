@@ -66,9 +66,8 @@ local TT_DEFAULTS = {
   healEnrage = true,  -- heals itself (display only since 0.2.3)
   enrage = true,      -- enrages (split from healEnrage in 0.2.4)
   immune = true,      -- immune to stun/fear (only when seen)
-  health = true,      -- health
-  mana = true,        -- mana (0.2.19, capture audit row 17)
   drops = true,       -- best drops
+  compactLoot = true, -- compact loot: tooltip caps drops at three (1.1.4, Thaxtin); untick for whole table
   value = true,       -- average vendor value per kill (0.2.19; label settled 0.2.47)
   skin = true,        -- skinnable
   beast = false,      -- tameable, and its pet ability (ships OFF — defaults talk, 2026-12-19)
@@ -126,6 +125,19 @@ local function GetVersion()
   return nil
 end
 
+-- Test-build tell (SOP section 27), copied from IRS
+-- (IdealReminderSystem/Core.lua IsTestBuild + PLAYER_LOGIN
+-- line, Minimap.lua/Titan.lua red T badges): active only in
+-- T staging identity — version carries -T or folder carries
+-- the T prefix. Publish drops both, marker goes dark.
+local function IsTestBuild()
+  local v = GetVersion()
+  return (type(v) == "string" and v:sub(-2) == "-T")
+    or (type(ADDON) == "string" and ADDON:sub(1, 1) == "T")
+end
+NS.IsTestBuild = IsTestBuild
+NS.GetVersion = GetVersion
+
 -- ------------------------------------------------------------------
 -- Print: TEST BUILD routing (family convention, AGENTS.md) — while
 -- IMOB is in testing builds, its chat messages go to the chat frame
@@ -151,9 +163,9 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.4", "The mob tooltip's personal line drops 'seen' — mousing over a mob inflated it — and now reads your own killed and looted only. Bank-wide counts stay in the Bank tab. Auto-looted corpses now count too — they were slipping past, skewing drop percentages. The dead Health and Mana options are gone — the client hides hostile health, so those lines simply show whenever the bank knows. New Compact loot option, on by default — untick it and the tooltip shows the whole drop table. Skinnable and Tameable join Compact loot on both right-click menus." },
   { "1.1.3", "A leaner mob tooltip — loot quality and the money figures each fold into one line, the tooltip shows the top three drops, and its seen/killed/looted line is yours personally. Same facts, far less wall; the Bank tab still shows the full breakdown." },
   { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,068 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
-  { "1.1.1", "Right-click menus on both buttons — share and database ticks without opening the panel. Button tooltips wear the same colours on every surface." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
@@ -485,9 +497,8 @@ local function RecordSighting(unit)
     -- same mob, moments later: facts below still refresh, count stands
   else
     rec.sight = rec.sight + 1
-    -- Personal sightings (1.1.3): local-only like ownKills,
-    -- never serialised/shared/merged; counts from this build.
-    rec.ownSight = (rec.ownSight or 0) + 1
+    -- ownSight (1.1.3) no longer increments (1.1.4, Thaxtin
+    -- 2026-12-28): mouseover inflated it; field left harmless.
     if sightGUID then lastSightGUID, lastSightAt = sightGUID, nowS end
   end
   local zone = ZoneName()
@@ -831,7 +842,28 @@ local CLOTH = {
 }
 local lastLootName, lastLootKey = nil, nil
 
-local function OnLootOpened()
+local lastLootCountedAt = 0
+-- Counted-corpse set (1.1.4 double-count fix, live 2026-12-28):
+-- MI2_PartOfPreviousLoot shape from MobInfo2 MobInfo2.lua — a SET
+-- of counted corpse GUIDs, not one last key. The single-key guard
+-- escaped when a later event for the same corpse arrived with no
+-- GUID (slots cleared under auto-loot): its key flipped to kill@
+-- and no longer matched the stored GUID key, so it recounted.
+local countedLootKeys, countedLootOrder = {}, {}
+local function NoteCountedLoot(key)
+  if not key or countedLootKeys[key] then return end
+  countedLootKeys[key] = true
+  countedLootOrder[#countedLootOrder + 1] = key
+  if #countedLootOrder > 200 then
+    countedLootKeys[table.remove(countedLootOrder, 1)] = nil
+  end
+end
+-- Auto-loot route (1.1.4, live-proven miss 2026-12-28): LOOT_OPENED
+-- does not reach us under auto-loot on this client. Copied
+-- construction: MobInfo2 MI2_Events.lua registers LOOT_READY (slots
+-- still readable, items+coin bank) and LOOT_CLOSED (empty auto-loot
+-- corpse, the only event that fires). Same handler, same guards.
+local function OnLootOpened(source)
   local now = GetTime and GetTime() or 0
   local name = lastKillName
   if not name and UnitExists and UnitExists("target") and UnitIsDead and UnitIsDead("target") then
@@ -853,9 +885,28 @@ local function OnLootOpened()
       if ok and type(guid) == "string" and guid ~= "" then windowKey = guid break end
     end
   end
-  if not windowKey then windowKey = "kill@" .. tostring(lastKillAt) end
-  if name == lastLootName and windowKey == lastLootKey then return end
+  local killKey = "kill@" .. tostring(lastKillAt)
+  if windowKey then
+    -- GUID present: the counted set decides. A different GUID is a
+    -- different corpse even seconds later under the same name.
+    if countedLootKeys[windowKey] then return end
+  else
+    -- No GUID (slots cleared / empty corpse): fall back to the
+    -- kill stamp registered when this corpse counted, and to
+    -- name + recent count for LOOT_CLOSED at any slot count.
+    if countedLootKeys[killKey] then return end
+    if source == "LOOT_CLOSED" and name == lastLootName
+      and (now - lastLootCountedAt) < 3 then
+      return
+    end
+    windowKey = killKey
+  end
+  -- Register BOTH keys so whichever shape the next event for this
+  -- corpse arrives in, it is recognised as already counted.
+  NoteCountedLoot(windowKey)
+  NoteCountedLoot(killKey)
   lastLootName, lastLootKey = name, windowKey
+  lastLootCountedAt = now
   -- Count the window BEFORE the slot loop, so empty windows —
   -- invisible to the old code — register as loots too.
   if skinning then
@@ -1131,10 +1182,13 @@ local function BuildBankLines(rec, dropCap, compact)
     if tt.enrage and rec.flags.enrage then parts[#parts + 1] = "* ENRAGES *" end
     Line(table.concat(parts, " · "), 1, 0.6, 0.3)
   end
-  if tt.health and rec.hpMax then
+  -- Health/mana lines carry no tick (1.1.4, Thaxtin): the client
+  -- hides hostile health, so they almost never show — when banked
+  -- data exists, it simply shows.
+  if rec.hpMax then
     Double("Health", tostring(rec.hpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
-  if tt.mana and rec.mpMax then
+  if rec.mpMax then
     Double("Mana", tostring(rec.mpMax), 0.9, 0.9, 0.9, 1, 1, 1)
   end
   if tt.kind and rec.ctype then
@@ -1187,6 +1241,14 @@ local function BuildBankLines(rec, dropCap, compact)
     for _, item in ipairs(all) do
       if not MoneyKeyCopper(item) then items[#items + 1] = item end
     end
+    -- Cloth at the top of the drops list (1.1.4, Thaxtin's live
+    -- call): the farmer's scan line leads the list it summarizes,
+    -- ahead of the named items and the loot-quality line.
+    local function ClothLine()
+      if (rec.clothLoots or 0) > 0 and (rec.loots or 0) > 0 then
+        Line(string.format("Cloth: %d of %d loots", rec.clothLoots, rec.loots), 0.92, 0.90, 0.84)
+      end
+    end
     if #items > 0 then
       -- Downward list (0.2.29, Thaxtin's direction from his live
       -- Dread Swoop tooltip): the 0.2.17 one-line comma list set
@@ -1197,6 +1259,7 @@ local function BuildBankLines(rec, dropCap, compact)
       local shown = dropCap and math.min(#items, dropCap) or #items
       local eraLoots = rec.loots or 0
       Line("Drops seen:", 1, 0.82, 0.35)
+      ClothLine()
       for i = 1, shown do
         -- Long names trimmed (0.2.17, gallery study; MI2 cuts at
         -- 35): a single full-length name could still set the width.
@@ -1219,6 +1282,8 @@ local function BuildBankLines(rec, dropCap, compact)
       if #items > shown then
         Line("+" .. (#items - shown) .. " more drops — search the IMOB Bank", 0.92, 0.90, 0.84)
       end
+    else
+      ClothLine()
     end
     -- Quality overview (0.2.19, row 8): coloured per-quality slot
     -- counts with their share of era loots, gated like the drop
@@ -1258,9 +1323,6 @@ local function BuildBankLines(rec, dropCap, compact)
           end
         end
       end
-    end
-    if (rec.clothLoots or 0) > 0 and (rec.loots or 0) > 0 then
-      Line(string.format("Cloth: %d of %d loots", rec.clothLoots, rec.loots), 0.92, 0.90, 0.84)
     end
     -- Average coin (0.2.6, the one borrow from the MobInfo2 display
     -- study): money drops bank as coin strings ("1 Silver 60 Copper")
@@ -1382,11 +1444,6 @@ local function BuildBankLines(rec, dropCap, compact)
       Line("Eats: " .. rec.diet, 1, 1, 1, true)
     end
   end
-  if tt.levelRange and rec.lvlMin then
-    local range = rec.lvlMin == rec.lvlMax and tostring(rec.lvlMin)
-      or (rec.lvlMin .. "-" .. (rec.lvlMax or rec.lvlMin))
-    Double("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
-  end
   if tt.xp and rec.xpMin then
     local range = rec.xpMin == rec.xpMax and tostring(rec.xpMin)
       or (rec.xpMin .. "-" .. (rec.xpMax or rec.xpMin))
@@ -1422,24 +1479,25 @@ local function BuildBankLines(rec, dropCap, compact)
       Double("Seen in", text, 0.9, 0.9, 0.9, 1, 1, 1)
     end
   end
+  -- Levels seen directly before counts (Thaxtin, 2026-12-28).
+  if tt.levelRange and rec.lvlMin then
+    local range = rec.lvlMin == rec.lvlMax and tostring(rec.lvlMin)
+      or (rec.lvlMin .. "-" .. (rec.lvlMax or rec.lvlMin))
+    Double("Levels seen", range, 0.9, 0.9, 0.9, 1, 1, 1)
+  end
   if tt.counts and not rec._seedOnly then
     if compact then
-      -- Tooltip counts are PERSONAL (1.1.3, Thaxtin 2026-12-27):
-      -- own seen/killed/looted only; bank-wide trust numbers
-      -- live in the Bank pane. Omitted entirely when the player
-      -- has no personal history (seed-only included). Parts
-      -- with no tracked count yet are left out, never invented:
-      -- ownSight/ownLoots count from 1.1.3 forward, ownKills
-      -- from 0.2.28.
+      -- Tooltip counts are PERSONAL (1.1.3; seen dropped
+      -- 1.1.4, Thaxtin 2026-12-28 — mouseover inflated it):
+      -- own killed/looted only; bank-wide numbers live in
+      -- the Bank pane. Omitted with no personal history.
       local parts = {}
-      if (rec.ownSight or 0) > 0 then
-        parts[#parts + 1] = string.format("Seen %d", rec.ownSight)
-      end
       if (rec.ownKills or 0) > 0 then
-        parts[#parts + 1] = string.format("killed %d", rec.ownKills)
+        parts[#parts + 1] = string.format("Killed %d", rec.ownKills)
       end
       if (rec.ownLoots or 0) > 0 then
-        parts[#parts + 1] = string.format("looted %d", rec.ownLoots)
+        parts[#parts + 1] = string.format(
+          #parts == 0 and "Looted %d" or "looted %d", rec.ownLoots)
       end
       if #parts > 0 then
         Line(table.concat(parts, " · "), 0.6, 0.6, 0.6)
@@ -1488,7 +1546,7 @@ local function AddBankLines(tooltip, unit)
   local GOLD = { 1, 0.82, 0 }
   tooltip:AddLine(" ")
   tooltip:AddLine("Ideal Monster Observation Bank", GOLD[1], GOLD[2], GOLD[3])
-  for _, line in ipairs(BuildBankLines(rec, 3, true)) do
+  for _, line in ipairs(BuildBankLines(rec, DB.settings.tt.compactLoot ~= false and 3 or nil, true)) do
     if line.right ~= nil then
       tooltip:AddDoubleLine(line.left, line.right,
         line.r, line.g, line.b, line.rr, line.gg, line.bb)
@@ -2008,6 +2066,21 @@ local function SetDatabase(v)
 end
 local function FlipShare() SetShare(not DB.settings.share) end
 local function FlipDatabase() SetDatabase(not DB.settings.useDatabase) end
+local function FlipCompactLoot()
+  DB.settings.tt.compactLoot = DB.settings.tt.compactLoot == false
+  SyncPanelChecks()
+end
+-- Profession ticks on the menus too (1.1.4, Thaxtin): skinnable
+-- and tameable flip by character, so they ride right-click beside
+-- compact loot. Same store as Options; panel redrawn on flip.
+local function FlipSkin()
+  DB.settings.tt.skin = DB.settings.tt.skin == false
+  SyncPanelChecks()
+end
+local function FlipBeast()
+  DB.settings.tt.beast = not DB.settings.tt.beast
+  SyncPanelChecks()
+end
 
 local function HouseButton(parent, text, w)
   local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
@@ -2029,25 +2102,27 @@ local function HouseButton(parent, text, w)
   return b
 end
 
+-- Tick order mirrors BuildBankLines display order (1.1.4,
+-- Thaxtin's direction): read down the left column, then the
+-- right, and you read the tooltip top to bottom.
 local TT_BOXES = {
-  { "casts", "Casts spells" },
-  { "kind", "What it is (kind and family)" },
   { "runs", "Runs at low health" },
   { "help", "Calls for help" },
   { "healEnrage", "Heals itself (when seen)" },
   { "enrage", "Enrages" },
+  { "kind", "What it is (kind and family)" },
+  { "casts", "Casts spells" },
   { "immune", "Immune to stun or fear (when seen)" },
-  { "health", "Health" },
-  { "mana", "Mana" },
   { "drops", "Best drops" },
+  { "compactLoot", "Compact loot" },
   { "value", "Average vendor value per kill" },
   { "skin", "Skinnable" },
   { "beast", "Tameable, and its pet ability" },
-  { "levelRange", "Level range" },
+  { "diet", "What a tameable eats" },
   { "xp", "XP per kill" },
   { "zones", "All zones seen" },
-  { "diet", "What a tameable eats" },
-  { "counts", "Sightings and kill counts" },
+  { "levelRange", "Level range" },
+  { "counts", "Killed and looted counts" },
 }
 
 -- SkinScrollBar (0.2.45, Thaxtin's nitpick): with the arrows
@@ -2467,10 +2542,11 @@ local function CreatePanel()
   ttRule:SetHeight(1)
   ttRule:SetPoint("LEFT", ttHead, "RIGHT", 10, 0)
   ttRule:SetPoint("RIGHT", opts, "RIGHT", -4, 0)
+  local half = math.ceil(#TT_BOXES / 2)
   for i, item in ipairs(TT_BOXES) do
     local key = item[1]
-    local col = (i <= 9) and 2 or 268
-    local row = (i <= 9) and (i - 1) or (i - 10)
+    local col = (i <= half) and 2 or 268
+    local row = (i <= half) and (i - 1) or (i - half - 1)
     AddCheck(col, -132 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
@@ -3414,7 +3490,7 @@ local function TooltipInfoLines()
 end
 
 -- The right-click menu entries (1.1.1, Thaxtin 2026-12-24): the
--- two behaviour ticks only, exact panel labels, cream. NO open
+-- behaviour ticks only, exact panel labels, cream. NO open
 -- entry — left click already toggles the panel. Checked state
 -- reads the store at menu-open time.
 local MENU_CREAM = "|cffebe6d6"
@@ -3428,6 +3504,21 @@ local function AddOptionsEntries()
   info.text = MENU_CREAM .. "Use the mob database|r"
   info.checked = DB.settings.useDatabase and true or false
   info.func = function() FlipDatabase() end
+  UIDropDownMenu_AddButton(info)
+  info = UIDropDownMenu_CreateInfo()
+  info.text = MENU_CREAM .. "Compact loot|r"
+  info.checked = DB.settings.tt.compactLoot ~= false
+  info.func = function() FlipCompactLoot() end
+  UIDropDownMenu_AddButton(info)
+  info = UIDropDownMenu_CreateInfo()
+  info.text = MENU_CREAM .. "Skinnable|r"
+  info.checked = DB.settings.tt.skin ~= false
+  info.func = function() FlipSkin() end
+  UIDropDownMenu_AddButton(info)
+  info = UIDropDownMenu_CreateInfo()
+  info.text = MENU_CREAM .. "Tameable, and its pet ability|r"
+  info.checked = DB.settings.tt.beast and true or false
+  info.func = function() FlipBeast() end
   UIDropDownMenu_AddButton(info)
 end
 
@@ -3452,6 +3543,16 @@ local function CreateMinimapButton()
   border:SetPoint("TOPLEFT", 0, 0)
   border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
   btn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+  -- (SOP section 27) Red T badge, T staging identity only.
+  -- Copied: IdealReminderSystem/Minimap.lua.
+  if IsTestBuild() then
+    local badge = btn:CreateFontString(nil,
+      "OVERLAY", "GameFontNormalLarge")
+    badge:SetPoint("BOTTOMRIGHT", btn,
+      "BOTTOMRIGHT", 2, -2)
+    badge:SetText("|cffff0000T|r")
+  end
 
   local function PlaceButton()
     local angle = DB.settings.angle
@@ -3553,6 +3654,9 @@ NS.TooltipInfoLines = TooltipInfoLines
 NS.TipClick = TIP_CLICK
 NS.FlipShare = FlipShare
 NS.FlipDatabase = FlipDatabase
+NS.FlipCompactLoot = FlipCompactLoot
+NS.FlipSkin = FlipSkin
+NS.FlipBeast = FlipBeast
 NS.DisplayRecord = DisplayRecord
 NS.DatabaseAdditions = DatabaseAdditions
 
@@ -3569,6 +3673,8 @@ ev:RegisterEvent("PLAYER_LOGOUT")
 ev:RegisterEvent("PLAYER_TARGET_CHANGED")
 ev:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 ev:RegisterEvent("LOOT_OPENED")
+ev:RegisterEvent("LOOT_READY")
+ev:RegisterEvent("LOOT_CLOSED")
 ev:RegisterEvent("CHAT_MSG_MONSTER_EMOTE")
 ev:RegisterEvent("CHAT_MSG_MONSTER_YELL")
 ev:RegisterEvent("CHAT_MSG_ADDON")
@@ -3626,6 +3732,13 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
     if type(DB) == "table" then IdealMonsterObservationBankDB = DB end
 
   elseif event == "PLAYER_LOGIN" then
+    -- (SOP section 27) One gold line in T staging only;
+    -- publish identity never prints it. Copied: IRS Core.lua.
+    if IsTestBuild() and DEFAULT_CHAT_FRAME then
+      DEFAULT_CHAT_FRAME:AddMessage(
+        "|cffffd200TEST BUILD RUNNING: IMOB "
+        .. (GetVersion() or "") .. "|r")
+    end
     AnnounceUpdate() -- before defaults: fresh-install detection (IDLE pattern)
     EnsureDB()
     LoadSeedDatabase()
@@ -3682,8 +3795,9 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
     OnUnitSpellcast(arg1, arg2, arg3)
 
 
-  elseif event == "LOOT_OPENED" then
-    OnLootOpened()
+  elseif event == "LOOT_OPENED" or event == "LOOT_READY"
+    or event == "LOOT_CLOSED" then
+    OnLootOpened(event)
     RefreshTitan()
     if panel and panel:IsShown() then RefreshStatement() end
 
