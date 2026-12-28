@@ -163,9 +163,9 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.5", "Killed counts tell the truth now: your personal killed only counts mobs you or your pet actually killed. A mob you merely targeted while someone else killed it no longer credits you, and party kills count for the bank, not as yours personally. The Bank tab now always shows the full record — tooltip options govern the tooltip only, so unticking Loot drops and quality no longer strips drops from the Bank pane." },
   { "1.1.4", "The mob tooltip's personal line drops 'seen' — mousing over a mob inflated it — and now reads your own killed and looted only. Bank-wide counts stay in the Bank tab. Auto-looted corpses now count too — they were slipping past, skewing drop percentages. The dead Health and Mana options are gone — the client hides hostile health, so those lines simply show whenever the bank knows. New Compact loot option, on by default — untick it and the tooltip shows the whole drop table. Skinnable and Tameable join Compact loot on both right-click menus." },
   { "1.1.3", "A leaner mob tooltip — loot quality and the money figures each fold into one line, the tooltip shows the top three drops, and its seen/killed/looted line is yours personally. Same facts, far less wall; the Bank tab still shows the full breakdown." },
-  { "1.1.2", "The Bank tab now lists every drop a mob has shown — no more \"+N more\" you can never see; the mob tooltip keeps its short list and points to the IMOB Bank for the rest. The mob database is refreshed, now 1,068 mobs seen in WoW Forever. The right-click menu wears its proper dark dress." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
@@ -645,15 +645,34 @@ end
 local killStamp = {}  -- mob name -> GetTime() of the kill already credited
 
 -- Credit a kill once: several wires can report the same kill (the
--- XP death line, PARTY_KILL, UNIT_DIED), so a 5-second stamp keeps
--- them from double-counting (counts sit underneath the data; they
--- must stay honest). Also feeds loot attribution (most recent kill).
-local function CreditKill(name, xp)
+-- XP death line, PARTY_KILL), so a 5-second stamp keeps them from
+-- double-counting (counts sit underneath the data; they must stay
+-- honest). `own` is true only when the killer is proven to be the
+-- player or pet (PARTY_KILL self/pet, XP death line — 1.1.5, John's
+-- live catch: a targeted mob killed by a stranger credited him).
+-- Party/raid kills bank for the pooled count, never as personal.
+-- Loot attribution (most recent kill) follows own kills only.
+local function CreditKill(name, xp, own)
   local rec = GetRecord(name, false)
   if not rec then return end
   local now = GetTime and GetTime() or 0
-  if killStamp[name] and (now - killStamp[name]) < 5 then return end
-  killStamp[name] = now
+  local stamp = killStamp[name]
+  if stamp and (now - stamp.at) < 5 then
+    -- Same kill already banked (e.g. PARTY_KILL party wire first):
+    -- an own report arriving second still earns the personal count.
+    if own and not stamp.own then
+      stamp.own = true
+      rec.ownKills = (rec.ownKills or 0) + 1
+      if xp and xp > 0 then
+        if not rec.xpMin or xp < rec.xpMin then rec.xpMin = xp end
+        if not rec.xpMax or xp > rec.xpMax then rec.xpMax = xp end
+      end
+      lastKillName, lastKillAt = name, now
+      BumpDeposit(rec)
+    end
+    return
+  end
+  killStamp[name] = { at = now, own = own and true or false }
   rec.kills = rec.kills + 1
   -- Own kills (0.2.28, Thaxtin's ask from live play): a second
   -- counter only THIS client ever increments — it is never
@@ -661,7 +680,7 @@ local function CreditKill(name, xp)
   -- set the player's own history beside the bank's pooled
   -- total. It counts from this build forward; kills banked
   -- before it are blended into the pooled number for good.
-  rec.ownKills = (rec.ownKills or 0) + 1
+  if own then rec.ownKills = (rec.ownKills or 0) + 1 end
   -- First/last kill stamps (0.2.19, capture audit row 23): both
   -- absolute (MI2 stores last-kill as a duration since first — a
   -- quirk not copied). No tooltip line; bank data for the record.
@@ -678,7 +697,7 @@ local function CreditKill(name, xp)
     if not rec.xpMin or xp < rec.xpMin then rec.xpMin = xp end
     if not rec.xpMax or xp > rec.xpMax then rec.xpMax = xp end
   end
-  lastKillName, lastKillAt = name, now
+  if own then lastKillName, lastKillAt = name, now end
   if combatTarget and combatTarget.name == name then combatTarget = nil end
   BumpDeposit(rec)
 end
@@ -722,7 +741,7 @@ local function OnPartyKill(killerGUID, victimGUID)
   local name = guidNames[victimGUID]
   if not name then return end
   if killerGUID == GroupGUID("player") or killerGUID == GroupGUID("pet") then
-    CreditKill(name)
+    CreditKill(name, nil, true)
     return
   end
   for i = 1, 4 do
@@ -740,9 +759,9 @@ end
 local function ParseXPDeathLine(msg)
   if type(msg) ~= "string" then return end
   local name, xp = msg:match("^(.-) dies, you gain (%d+)")
-  if name then CreditKill(name, tonumber(xp)) return end
+  if name then CreditKill(name, tonumber(xp), true) return end
   name = msg:match("^(.-) dies, you gain")
-  if name then CreditKill(name) end
+  if name then CreditKill(name, nil, true) end
 end
 
 -- Casts (UNIT_SPELLCAST_START / UNIT_SPELLCAST_SUCCEEDED), as of
@@ -1141,9 +1160,19 @@ end
 -- ridiculous): tooltip-only compression, same facts fewer lines.
 -- Loot quality folds to one line, coin/vendor/auction fold to
 -- one money line; the Bank pane passes no compact flag and
--- keeps the full breakdown. Ticks still gate every part.
-local function BuildBankLines(rec, dropCap, compact)
+-- keeps the full breakdown.
+-- full (1.1.5, Thaxtin's live catch 2026-12-28): the Bank pane
+-- shows the WHOLE record — tooltip ticks govern the tooltip
+-- only. Before this, flipping Loot drops and quality off to test tick
+-- persistence also stripped drops/loot-quality/coin from the
+-- pane; every tick had the same leak. Pane passes full=true
+-- and every gate reads on; facts still show only when banked.
+local function BuildBankLines(rec, dropCap, compact, full)
   local tt = DB.settings.tt
+  if full then
+    tt = {}
+    for k in pairs(TT_DEFAULTS) do tt[k] = true end
+  end
   local lines = {}
   local moneyParts = {}
   local function Line(text, r, g, b, wrap)
@@ -2113,7 +2142,7 @@ local TT_BOXES = {
   { "kind", "What it is (kind and family)" },
   { "casts", "Casts spells" },
   { "immune", "Immune to stun or fear (when seen)" },
-  { "drops", "Best drops" },
+  { "drops", "Loot drops and quality" },
   { "compactLoot", "Compact loot" },
   { "value", "Average vendor value per kill" },
   { "skin", "Skinnable" },
@@ -2952,7 +2981,7 @@ local function CreatePanel()
     end
     bankFactHint:Hide()
     local y = 0
-    for i, line in ipairs(BuildBankLines(rec)) do
+    for i, line in ipairs(BuildBankLines(rec, nil, nil, true)) do
       local row = BankFactRow(i)
       row:ClearAllPoints()
       row:SetPoint("TOPLEFT", bankFactsChild, "TOPLEFT", 4, -y)
@@ -3782,13 +3811,17 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
     OnPartyKill(arg1, arg2)
 
   elseif event == "UNIT_DIED" then
-    -- CreditKill clears combatTarget itself when the names match.
-    -- A secret dead-unit GUID cannot be compared (0.2.1) — skipped;
-    -- the XP line and PARTY_KILL still credit the kill.
+    -- No kill credit on this wire (1.1.5): UNIT_DIED fires for every
+    -- death nearby, killer unknown — crediting the current target
+    -- gave John a personal kill for a stranger's work (live
+    -- 2026-12-28). MobInfo2 likewise records UNIT_DIED only for
+    -- GUIDs it knows we attacked; no tapped-by-player route is
+    -- peer-proven, so none is guessed. Own kills arrive by the XP
+    -- line and PARTY_KILL. This handler only clears a dead target.
     local deadGUID = PlainString(arg1)
     if combatTarget and combatTarget.guid and deadGUID
       and deadGUID == combatTarget.guid then
-      CreditKill(combatTarget.name)
+      combatTarget = nil
     end
 
   elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_SUCCEEDED" then

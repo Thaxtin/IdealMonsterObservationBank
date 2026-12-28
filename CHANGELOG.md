@@ -1,5 +1,10 @@
 # Changelog — Ideal Monster Observation Bank
 
+## 1.1.5
+
+- Killed counts tell the truth: your personal killed only counts mobs you or your pet actually killed. A mob you merely targeted while someone else killed it no longer credits you, and party kills count for the bank, not as yours personally.
+- The Bank tab always shows the full record now: tooltip options govern the tooltip only. Untick Loot drops and quality and the Bank pane still lists every drop, loot quality and coin.
+
 ## 1.1.4
 
 - The mob tooltip's personal line drops "seen" — mousing over a mob inflated it — and now reads your own killed and looted only. Bank-wide counts stay in the Bank tab.
