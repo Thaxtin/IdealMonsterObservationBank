@@ -1,6 +1,6 @@
 # Ideal Monster Observation Bank
 
-**Status:** v1.1.5 — current build 1.1.5, for WoW Forever 1.60.1.
+**Status:** v1.1.7 — current build 1.1.7, for WoW Forever 1.60.1.
 
 **Ideal Monster Observation Bank (IMOB) — the truth about mobs, learned from real play.**
 
@@ -19,13 +19,14 @@ IMOB is honest about what it cannot know: some facts WoW Forever keeps secret �
 
 ## Sharing
 
-Sharing is opt-in, never on by default. The first time IMOB runs, a screen explains it and asks. Turn it on and your deposits swap quietly with group and guild members who also run IMOB with sharing on — counts merge, ranges widen, and the bank grows faster than any one player could grow it alone. Turn it off and your bank stays yours. IMOB collects mob facts only — never anything about you or your character. Change your mind any time: `/imob popup` reopens the choice, and `/imob share` switches it.
+Sharing is on by default. Your deposits swap quietly with group and guild members who also run IMOB with sharing on — counts merge, ranges widen, and the bank grows faster than any one player could grow it alone. Prefer to keep your bank private? Untick "Share my deposits with group and guild" in Options, or on any right-click menu — once off, it stays off. IMOB collects mob facts only — never anything about you or your character. `/imob share` switches it too.
 
 ## Use
 
 - `/imob` — open the panel (it opens on the Bank tab). `/imob about` and `/imob news` open it at those tabs.
 - The spyglass button by your minimap does the same; drag it around the ring, and hide it from the tick in the panel if you prefer — `/imob` always opens the panel either way.
-- If you run Titan Panel, a readout shows your bank at a glance: "IMOB: N mobs banked".
+- IMOB has its own small bar showing "IMOB: N" — hover it and the tooltip says what the number counts. It snaps end to end with other Ideal bars; untick "Show bar" in Options if you prefer it gone.
+- If you run Titan Panel, the same readout shows on the Titan bar.
 
 ## Installation
 

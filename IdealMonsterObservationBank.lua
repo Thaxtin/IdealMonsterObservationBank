@@ -2,11 +2,11 @@
 -- IMOB quietly watches the mobs you fight and banks the truth about
 -- them — what they cast, what they drop, whether they run, where they
 -- live — learned from real play in Forever, never imported data. The
--- banked facts show in the mob's tooltip. Sharing (opt-in only) swaps
+-- banked facts show in the mob's tooltip. Sharing (on by default) swaps
 -- deposits with group and guild members running IMOB, so a player's
 -- IMOB bank can know a mob before they have ever met it.
 -- 0.1.0: FIRST TEST BUILD. Collection (sightings, fight facts,
--- loot), tooltip display with tick-box control, first-run pop-up,
+-- loot), tooltip display with tick-box control,
 -- options panel with the bank-statement header, spyglass minimap
 -- button, Titan Panel feed, and the in-game sharing sync are all in.
 -- Fields the client gives no reliable signal for (a mob fleeing,
@@ -81,11 +81,34 @@ local TT_DEFAULTS = {
 local function EnsureDB()
   if type(DB.settings) ~= "table" then DB.settings = {} end
   local s = DB.settings
-  if s.share == nil then s.share = false end           -- opt-in, never on by default
+  -- Sharing ON by default (1.1.6, Thaxtin 2026-12-29): the first-run
+  -- popout is gone. One-time migration flips everyone on, including
+  -- a saved explicit off; the flag means it never re-flips, so a
+  -- player who turns sharing off afterwards stays off.
+  if not s.shareFlip116 then
+    s.share = true
+    s.shareFlip116 = true
+  end
+  if s.share == nil then s.share = true end
   if s.useDatabase == nil then s.useDatabase = true end -- seed database ON by default, new and existing players (1.1.0, settled 2026-12-22); explicit false never stomped
-  if s.seenIntro == nil then s.seenIntro = false end
   if s.showMinimap == nil then s.showMinimap = true end
-  if type(s.angle) ~= "number" then s.angle = 205 end
+  -- Standalone bar (1.1.7, SOP section 28): shown by
+  -- default (IDLE/IDATA peer default), snap on by
+  -- default; arrangement/scale normalized in Bar.lua.
+  if s.showBar == nil then s.showBar = true end
+  if s.barSnap == nil then s.barSnap = true end
+  if s.barLocked == nil then s.barLocked = false end
+  if type(s.angle) ~= "number" or s.angle ~= s.angle
+    or s.angle == math.huge or s.angle == -math.huge then
+    s.angle = 205
+  end
+  -- Panel seat junk-proofed on load (placement sweep
+  -- 2026-12-30, copied IDATA NormalizePanelPoint): a
+  -- half/junk saved point is no saved point (centre).
+  if type(s.panelX) ~= "number" or s.panelX ~= s.panelX
+    or type(s.panelY) ~= "number" or s.panelY ~= s.panelY then
+    s.panelX, s.panelY = nil, nil
+  end
   if type(s.tt) ~= "table" then s.tt = {} end
   for k, v in pairs(TT_DEFAULTS) do
     if s.tt[k] == nil then s.tt[k] = v end
@@ -163,9 +186,10 @@ end
 -- What's New (house rule 17): entries newest-first, capped at what
 -- fits the panel page; the words match CHANGELOG.md for the version.
 local WHATS_NEW = {
+  { "1.1.7", "New: IMOB has its own bar. A small bar shows the same readout as the Titan button — just the count of mobs banked, hover to see what it counts — live as you play. Left click opens the panel, right click is Options, and dragging moves it. It snaps end to end with other Ideal bars into one strip you build yourself: drag the strip and it moves as one, pull a piece away to break it loose, hide a piece and the gap closes. Don't want it? Untick Show bar in Options or on any right-click menu. Prefer your bars separate? Untick Snap to other Ideal bars and IMOB's bar never grabs or is grabbed. Happy with the strip as built? Tick Lock bar on any right-click menu and IMOB's bar cannot be dragged or broken loose until you untick it. Every right-click menu also carries What the mob tooltip shows — all the tooltip ticks, one hover away, no panel trip needed." },
+  { "1.1.6", "Sharing is now on — your deposits swap with group and guild members running IMOB, so your bank grows faster. No first-run pop-up any more. Prefer to keep your bank private? Untick Share my deposits in Options, or on either button's right-click menu." },
   { "1.1.5", "Killed counts tell the truth now: your personal killed only counts mobs you or your pet actually killed. A mob you merely targeted while someone else killed it no longer credits you, and party kills count for the bank, not as yours personally. The Bank tab now always shows the full record — tooltip options govern the tooltip only, so unticking Loot drops and quality no longer strips drops from the Bank pane." },
   { "1.1.4", "The mob tooltip's personal line drops 'seen' — mousing over a mob inflated it — and now reads your own killed and looted only. Bank-wide counts stay in the Bank tab. Auto-looted corpses now count too — they were slipping past, skewing drop percentages. The dead Health and Mana options are gone — the client hides hostile health, so those lines simply show whenever the bank knows. New Compact loot option, on by default — untick it and the tooltip shows the whole drop table. Skinnable and Tameable join Compact loot on both right-click menus." },
-  { "1.1.3", "A leaner mob tooltip — loot quality and the money figures each fold into one line, the tooltip shows the top three drops, and its seen/killed/looted line is yours personally. Same facts, far less wall; the Bank tab still shows the full breakdown." },
   { "1.1.0", "A starter mob database now ships with IMOB — hundreds of mobs already seen in WoW Forever, on by default, yours to switch off in Options. Button tooltips trimmed to the quick glance — lifetime deposited and received now live on the bank statement card only." },
   { "1.0.0", "Published December 19, 2026 — IMOB's first release. Everything it knows was learned from real fights in WoW Forever, banked from real play and shared between players who choose to share. This page starts here and grows with each new build." },
 }
@@ -319,7 +343,11 @@ end
 local function DisplayRecord(name)
   name = PlainString(name)
   if not name then return nil end
-  local player = DB.mobs[name]
+  -- GetRecord normalizes older/merged records (flags and
+  -- the other tables the builder indexes directly); the
+  -- raw DB.mobs read crashed RefreshBankList on a record
+  -- missing flags when the Database tick flipped.
+  local player = GetRecord(name)
   local seed = SeedMobs()
   local seedRec = seed and seed[name] or nil
   if not seedRec then return player end
@@ -1654,7 +1682,7 @@ local function InstallTooltipHook()
   end
 
 -- ------------------------------------------------------------------
--- Sharing (settled): opt-in only. Addons swap deposits in game —
+-- Sharing (1.1.6): on by default, tick to turn off. Addons swap deposits in game —
 -- on joining a group, and a guild swap once on login. Only records
 -- changed since the last swap move (the dirty set); counts merge by
 -- adding; nothing swaps inside an instance. One record per addon
@@ -2081,6 +2109,17 @@ local function SyncPanelChecks()
       if cb.imobGet then cb:SetChecked(cb.imobGet()) end
     end
   end
+  if panel and panel.barScaleSlider then
+    local scale = DB.settings.barScale
+    if type(scale) ~= "number" then scale = 1 end
+    local pct = math.floor(scale * 100 + 0.5)
+    panel.barScaleSlider._syncing = true
+    panel.barScaleSlider:SetValue(pct)
+    panel.barScaleSlider._syncing = false
+    if panel.barScaleValue then
+      panel.barScaleValue:SetText(pct .. "%")
+    end
+  end
 end
 local function SetShare(v)
   DB.settings.share = v and true or false
@@ -2110,26 +2149,43 @@ local function FlipBeast()
   DB.settings.tt.beast = not DB.settings.tt.beast
   SyncPanelChecks()
 end
-
-local function HouseButton(parent, text, w)
-  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
-  b:SetSize(w or 150, 24)
-  HouseBackdrop(b, 0.23, 0.06, 0.05, HOUSE_EDGE)
-  local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  fs:SetAllPoints(b)
-  fs:SetText(text)
-  fs:SetTextColor(1, 0.87, 0.60)
-  b:SetFontString(fs)
-  local hi = b:CreateTexture()
-  hi:SetAllPoints(b)
-  hi:SetColorTexture(1, 0.85, 0.4, 0.16)
-  b:SetHighlightTexture(hi)
-  local pushed = b:CreateTexture()
-  pushed:SetAllPoints(b)
-  pushed:SetColorTexture(0, 0, 0, 0.28)
-  b:SetPushedTexture(pushed)
-  return b
+-- What-to-show submenu flip (1.1.7-T): one write path for
+-- every TT_BOXES tick from any right-click menu; same store
+-- as Options, panel redrawn on flip.
+local function FlipTT(key)
+  DB.settings.tt[key] = not DB.settings.tt[key]
+  SyncPanelChecks()
 end
+-- Bar ticks (1.1.7, SOP section 28): one write path for
+-- panel, minimap/bar menus and Titan, same shape as the
+-- ticks above. Bar.lua owns visibility/snap mechanics.
+local function SetShowBar(v)
+  DB.settings.showBar = v and true or false
+  if NS.ApplyBarVisibility then NS.ApplyBarVisibility() end
+  SyncPanelChecks()
+end
+local function SetBarSnap(v)
+  DB.settings.barSnap = v and true or false
+  if NS.ApplyBarSnap then NS.ApplyBarSnap() end
+  SyncPanelChecks()
+end
+local function FlipShowBar()
+  SetShowBar(DB.settings.showBar == false)
+end
+local function FlipBarSnap()
+  SetBarSnap(DB.settings.barSnap == false)
+end
+-- Lock bar tick (SOP section 28 Option B): one write
+-- path for every right-click menu. Copied: IDATA
+-- Core.lua D.SetBarLocked shared-setter shape.
+local function SetBarLocked(v)
+  DB.settings.barLocked = v and true or false
+  SyncPanelChecks()
+end
+local function FlipBarLocked()
+  SetBarLocked(DB.settings.barLocked ~= true)
+end
+
 
 -- Tick order mirrors BuildBankLines display order (1.1.4,
 -- Thaxtin's direction): read down the left column, then the
@@ -2324,11 +2380,69 @@ local function PlainScrollBar(scroll)
   end
 end
 
+-- Canonical panel seat (placement sweep 2026-12-30:
+-- panel was movable but its spot was never saved, so
+-- every reload recentred it). Copied: IDATA Panel.lua
+-- CanonicalPanelSeat + Logic.lua PanelDropPoint/
+-- ClampRectToScreen -- one TOPLEFT point against
+-- UIParent, clamped on screen, flush to a screen edge
+-- inside the 24 snap catch; named-frame client
+-- layout-local restore cleared (SetUserPlaced false)
+-- so the saved point is the one truth. No saved
+-- point = centre, as before.
+local function PanelDropPoint(left, top, w, h, screenW, screenH)
+  if type(screenW) == "number" and screenW > 0 then
+    left = math.max(0, math.min(left, screenW - (w or 0)))
+  end
+  if type(screenH) == "number" and screenH > 0 then
+    top = math.max(math.min(h or 0, screenH),
+      math.min(top, screenH))
+  end
+  if type(screenW) == "number" and screenW > 0
+      and type(w) == "number" and w > 0 then
+    if w >= screenW or left <= 24 then
+      left = 0
+    elseif screenW - (left + w) <= 24 then
+      left = screenW - w
+    end
+  end
+  if type(screenH) == "number" and screenH > 0
+      and type(h) == "number" and h > 0 then
+    if h >= screenH or screenH - top <= 24 then
+      top = screenH
+    elseif top - h <= 24 then
+      top = h
+    end
+  end
+  return left, top
+end
+local function CanonicalPanelSeat(frame, save)
+  if type(frame.SetUserPlaced) == "function" then
+    frame:SetUserPlaced(false)
+  end
+  local left, top = frame:GetLeft(), frame:GetTop()
+  if not left or not top then return end
+  local x, y = PanelDropPoint(left, top,
+    frame:GetWidth(), frame:GetHeight(),
+    UIParent:GetWidth(), UIParent:GetHeight())
+  frame:ClearAllPoints()
+  frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
+  if save then
+    DB.settings.panelX, DB.settings.panelY = x, y
+  end
+end
+
 local function CreatePanel()
   if panel then return panel end
   panel = CreateFrame("Frame", "IdealMonsterObservationBankPanel", UIParent, "BackdropTemplate")
   panel:SetSize(560, 580)
-  panel:SetPoint("CENTER")
+  if DB.settings.panelX and DB.settings.panelY then
+    panel:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
+      DB.settings.panelX, DB.settings.panelY)
+    CanonicalPanelSeat(panel, true)
+  else
+    panel:SetPoint("CENTER")
+  end
   panel:SetBackdrop({
     bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
     edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
@@ -2338,8 +2452,17 @@ local function CreatePanel()
   panel:SetMovable(true)
   panel:EnableMouse(true)
   panel:RegisterForDrag("LeftButton")
-  panel:SetScript("OnDragStart", panel.StartMoving)
-  panel:SetScript("OnDragStop", panel.StopMovingOrSizing)
+  if type(panel.SetUserPlaced) == "function" then
+    panel:SetUserPlaced(false)
+  end
+  panel:SetScript("OnDragStart", function(self)
+    if self.Raise then self:Raise() end
+    self:StartMoving()
+  end)
+  panel:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    CanonicalPanelSeat(self, true)
+  end)
   panel:SetClampedToScreen(true)
   tinsert(UISpecialFrames, "IdealMonsterObservationBankPanel")
 
@@ -2411,7 +2534,7 @@ local function CreatePanel()
     title:SetFontObject("GameFontNormalLarge")
   end
   local titleVersion = GetVersion()
-  title:SetText(titleVersion and ("Ideal Monster Observation Bank  v" .. titleVersion) or "Ideal Monster Observation Bank")
+  title:SetText(titleVersion and ("Ideal Monster Observation Bank v" .. titleVersion) or "Ideal Monster Observation Bank")
   title:SetTextColor(0.83, 0.69, 0.22) -- metallic gold (IDLE/IRS)
   -- Title on IOPEN's exact construction (mirrored 0.2.26 at
   -- Thaxtin's direction, from his side-by-side screenshot):
@@ -2429,7 +2552,7 @@ local function CreatePanel()
   -- height all along, not the anchor.
   title:SetPoint("CENTER", panel, "TOP", 0, -34)
   local TITLE_MAX_W = 560 - 40 - 16 -- plate span (20px margins) less a small margin (IOPEN's formula)
-  local TITLE_FLOOR = 13
+  local TITLE_FLOOR = 14
   local function FitTitle()
     if not title then return end
     local fontPath, fontSize, fontFlags = title:GetFont()
@@ -2512,7 +2635,7 @@ local function CreatePanel()
   local gsHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   gsHead:SetPoint("TOPLEFT", 17, 0)
   gsHead:SetText("GENERAL SETTINGS")
-  gsHead:SetTextColor(1, 0.83, 0)
+  gsHead:SetTextColor(1, 0.82, 0.35)
   local gsRule = opts:CreateTexture(nil, "ARTWORK")
   gsRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
   gsRule:SetHeight(1)
@@ -2553,19 +2676,63 @@ local function CreatePanel()
   panel.databaseCheck = AddCheck(2, -72, "Use the mob database",
     function() return DB.settings.useDatabase end,
     function(v) SetDatabase(v) end)
+  -- Bar ticks (1.1.7, SOP section 28): Show bar and
+  -- Snap to other Ideal bars, same write path as every
+  -- right-click menu; Bar scale sizes the whole strip
+  -- when snapped, this bar alone when loose (IDATA
+  -- Panel.lua slider shape).
+  panel.barCheck = AddCheck(2, -96, "Show bar",
+    function() return DB.settings.showBar ~= false end,
+    function(v) SetShowBar(v) end)
+  panel.snapCheck = AddCheck(2, -120,
+    "Snap to other Ideal bars",
+    function() return DB.settings.barSnap ~= false end,
+    function(v) SetBarSnap(v) end)
+  local scaleLabel = opts:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  scaleLabel:SetPoint("TOPLEFT", 300, -100)
+  scaleLabel:SetText("Bar scale")
+  scaleLabel:SetTextColor(0.92, 0.90, 0.84)
+  local scaleValue = opts:CreateFontString(nil,
+    "OVERLAY", "GameFontNormal")
+  scaleValue:SetPoint("TOPLEFT", 300, -122)
+  scaleValue:SetTextColor(1, 0.87, 0.60)
+  panel.barScaleValue = scaleValue
+  local scaleSlider = CreateFrame("Slider", nil, opts,
+    "BackdropTemplate")
+  scaleSlider:SetOrientation("HORIZONTAL")
+  scaleSlider:SetSize(110, 16)
+  scaleSlider:SetPoint("TOPLEFT", 360, -100)
+  HouseBackdrop(scaleSlider, 0.10, 0.08, 0.06, HOUSE_EDGE)
+  scaleSlider:SetMinMaxValues(60, 160)
+  scaleSlider:SetValueStep(5)
+  scaleSlider:SetObeyStepOnDrag(true)
+  local scaleThumb = scaleSlider:CreateTexture(nil,
+    "OVERLAY")
+  scaleThumb:SetSize(10, 16)
+  scaleThumb:SetColorTexture(0.85, 0.65, 0.25, 1)
+  scaleSlider:SetThumbTexture(scaleThumb)
+  scaleSlider:SetScript("OnValueChanged",
+    function(self, value)
+      if self._syncing then return end
+      if NS.SetBarScale then NS.SetBarScale(value / 100) end
+      SyncPanelChecks()
+    end)
+  panel.barScaleSlider = scaleSlider
+  SyncPanelChecks()
   -- Section heading on the IRS separator pattern (0.2.25,
   -- Thaxtin's direction from his IRS screenshot): rotated-square
   -- diamond texture, caps title in landmark gold, hairline rule
   -- running right at 0.35 alpha.
   local ttDiamond = opts:CreateTexture(nil, "ARTWORK")
   ttDiamond:SetSize(7, 7)
-  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -113)
+  ttDiamond:SetPoint("TOPLEFT", opts, "TOPLEFT", 4, -161)
   ttDiamond:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
   ttDiamond:SetRotation(math.pi / 4)
   local ttHead = opts:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  ttHead:SetPoint("TOPLEFT", 17, -108)
+  ttHead:SetPoint("TOPLEFT", 17, -156)
   ttHead:SetText("WHAT THE MOB TOOLTIP SHOWS")
-  ttHead:SetTextColor(1, 0.83, 0)
+  ttHead:SetTextColor(1, 0.82, 0.35)
   local ttRule = opts:CreateTexture(nil, "ARTWORK")
   ttRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
   ttRule:SetHeight(1)
@@ -2576,7 +2743,7 @@ local function CreatePanel()
     local key = item[1]
     local col = (i <= half) and 2 or 268
     local row = (i <= half) and (i - 1) or (i - half - 1)
-    AddCheck(col, -132 - row * 24, item[2],
+    AddCheck(col, -180 - row * 24, item[2],
       function() return DB.settings.tt[key] end,
       function(v) DB.settings.tt[key] = v end)
   end
@@ -2803,7 +2970,7 @@ local function CreatePanel()
   local stmtTitle = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   stmtTitle:SetPoint("TOPLEFT", stmtCard, "TOPLEFT", 25, -10)
   stmtTitle:SetText("YOUR IMOB BANK STATEMENT")
-  stmtTitle:SetTextColor(1, 0.83, 0)
+  stmtTitle:SetTextColor(1, 0.82, 0.35)
   local stmtRule = stmtCard:CreateTexture(nil, "ARTWORK")
   stmtRule:SetColorTexture(HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 0.35)
   stmtRule:SetHeight(1)
@@ -2817,7 +2984,7 @@ local function CreatePanel()
     local val = stmtCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     val:SetPoint("TOPRIGHT", -12, y)
     val:SetJustifyH("RIGHT")
-    val:SetTextColor(1, 0.83, 0)
+    val:SetTextColor(1, 0.82, 0.35)
     return val
   end
   local stmtMobs = StmtRow(-36, "Mobs banked")
@@ -3215,279 +3382,6 @@ local function TogglePanel(view)
 end
 
 -- ------------------------------------------------------------------
--- First-run pop-up: the REVISED settled wording (project file,
--- 2026-12-05). Always "your IMOB bank"; the gold/items line carries
--- the smiley. Collecting is always on; sharing is the choice made
--- here. The spyglass and crimson/gold dressing keep it from being
--- just another first-run box.
--- ------------------------------------------------------------------
--- /imob popup (0.2.48): the sharing pop-up can be reopened
--- any time with /imob popup, as a live dialog — not a
--- rehearsal. introRevisit marks the command path: the
--- tell-me tick starts from the player's current setting
--- there, both buttons apply exactly as they do on first
--- run, and the one thing the command path never touches is
--- seenIntro. The choice also stays on the panel's ticks
--- and the /imob share switch.
--- 0.2.49: the pop-up takes the family's dress, on
--- Thaxtin's picks from the mock — the panel's crimson
--- banner plate across its header (treatment A) with the
--- spyglass still the centrepiece, a drag on the panel's
--- own construction clamped to screen, and the wording
--- cut to a notification, not a tutorial (Thaxtin's
--- direction, superseding the 2026-12-14 wording on his
--- word): three short beats say what IMOB does, what
--- sharing does, and whose choice it is. Title, subtitle,
--- button labels and the tail line are untouched, and the
--- choice works exactly as before. (The tell-me tick that
--- rode this choice from 0.2.47, moved down by the choices
--- in 0.2.50, came out in 1.0.1 under Thaxtin's ruling
--- 2026-12-21: all general chat chatter deleted, no option
--- ticks in this build; discussable later.)
--- 0.2.51: the banner stops sitting over the spyglass
--- and runs through it instead (Thaxtin's live catch,
--- his mock approved in chat): the band drops to the
--- spyglass's own line, centred on the glass, so the
--- glass stands on the band as its centrepiece and
--- breaks the rectangle; the title moves to just below
--- the band. The body wording also steps up one font
--- size, so the shorter text fills the dialog better.
--- 0.2.52: the band splits at the spyglass (Thaxtin's
--- live catch on 0.2.51, his mock approved in chat): the
--- centre stretch no longer runs behind the glass — two
--- halves stop flush at the glass's edges, tight as
--- possible, and the glass alone bridges them on the
--- dialog's dark ground, so the black-on-black block is
--- gone. Nothing else moves.
--- 0.2.53: the halves slim and step back (Thaxtin's
--- live iteration on 0.2.52, Rose's suggestion taken):
--- the band drops to 36 high, still centred on the
--- glass, and the halves end 10 short of the glass on
--- each side instead of tight against it, so the glass
--- stands on its own in the dark between them; the
--- family's drawn diamond takes the space over the
--- title. Nothing else moves but the title stack,
--- down 12 to give the diamond room.
--- 0.2.55: the band is one band again, and the wording
--- sits centred (Thaxtin's live verdict on 0.2.53 —
--- "still blocky and the other way was better... maybe
--- center the title and text top to bottom" — and his
--- word to fix it as Rose saw fit): the split and the
--- slimming are reversed whole, back to the 0.2.51
--- construction — one continuous band at its full 52,
--- the glass standing on it; the diamond comes out of
--- the pop-up (it crowded the band and competed with
--- the spyglass; its home is the panel's section
--- headings); and the reading block — title, subtitle
--- and body as one group, their gaps unchanged — is
--- centred top-to-bottom in the open space between
--- the band and the choices. Nothing else moves.
-local introRevisit = false
-local intro = nil
-local introShowAt = nil
-local function RefreshIntroTeaser()
-  if not (intro and intro.teaser) then return end
-  local mobs = BankTotals()
-  if mobs and mobs > 0 then
-    intro.teaser:SetText(string.format(
-      "Your IMOB bank today: %d mobs banked.", mobs))
-  else
-    intro.teaser:SetText(
-      "Your IMOB bank today: empty. Your first deposit is one fight away.")
-  end
-end
-
-local function ShowIntro(revisit)
-  if intro then
-    -- Revisit (/imob popup) reflects the current database setting.
-    if intro.dbCheck then
-      intro.dbCheck:SetChecked(DB.settings.useDatabase and true or false)
-    end
-    RefreshIntroTeaser()
-    intro:Show()
-    return
-  end
-  intro = CreateFrame("Frame", "IdealMonsterObservationBankIntro", UIParent, "BackdropTemplate")
-  intro:SetSize(480, 505)
-  intro:SetPoint("CENTER")
-  intro:SetFrameStrata("DIALOG")
-  intro:SetBackdrop({
-    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
-    edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
-    tile = true, tileSize = 32, edgeSize = 32,
-    insets = { left = 11, right = 12, top = 12, bottom = 11 },
-  })
-  -- Movable (0.2.49): the panel's own drag block, mirrored
-  -- line for line — the pop-up was the family's one fixed
-  -- surface, and Thaxtin caught it live. Clamped, so a
-  -- drag can never lose it off the screen's edge.
-  intro:SetMovable(true)
-  intro:EnableMouse(true)
-  intro:RegisterForDrag("LeftButton")
-  intro:SetScript("OnDragStart", intro.StartMoving)
-  intro:SetScript("OnDragStop", intro.StopMovingOrSizing)
-  intro:SetClampedToScreen(true)
-  tinsert(UISpecialFrames, "IdealMonsterObservationBankIntro")
-  -- A revisit dismissed with Esc ends the revisit too.
-  intro:SetScript("OnHide", function() introRevisit = false end)
-
-  -- Header band (0.2.49, treatment A from the mock,
-  -- Thaxtin's pick; rearranged 0.2.51; the 0.2.52 split
-  -- and the 0.2.53 slimming reversed whole in 0.2.55 on
-  -- Thaxtin's live verdict — the cut edges read blocky
-  -- and the other way was better): the panel's own
-  -- banner — IdealBanner.tga through the family's
-  -- texcoord slices (104px caps) — as ONE continuous
-  -- band on the spyglass's own line: three slices (left
-  -- cap, one centre stretch running the full width
-  -- behind the glass, right cap), all 52 high, top at
-  -- -14, so the band spans -14 to -66 and its vertical
-  -- centre is the glass's centre (both at -40). Built
-  -- before the spyglass, and the glass draws a sublayer
-  -- above the slices, standing on the band as its
-  -- centrepiece.
-  local platePath = "Interface\\AddOns\\IdealMonsterObservationBank\\IdealBanner"
-  local function PlateSlice(l, r)
-    local t = intro:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(platePath)
-    t:SetTexCoord(l, r, 0, 1)
-    t:SetHeight(52)
-    return t
-  end
-  local pLeft = PlateSlice(0, 0.125)
-  pLeft:SetPoint("TOPLEFT", intro, "TOPLEFT", 20, -14)
-  pLeft:SetWidth(104)
-  local pRight = PlateSlice(0.875, 1)
-  pRight:SetPoint("TOPRIGHT", intro, "TOPRIGHT", -20, -14)
-  pRight:SetWidth(104)
-  local pCenter = PlateSlice(0.125, 0.875)
-  pCenter:SetPoint("TOPLEFT", pLeft, "TOPRIGHT", 0, 0)
-  pCenter:SetPoint("TOPRIGHT", pRight, "TOPLEFT", 0, 0)
-  intro.plateSlices = { left = pLeft, center = pCenter, right = pRight }
-
-  local glass = intro:CreateTexture(nil, "ARTWORK")
-  glass:SetDrawLayer("ARTWORK", 1)
-  glass:SetSize(44, 44)
-  glass:SetPoint("TOP", 0, -18)
-  glass:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_02")
-  glass:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-  -- The reading block sits centred top-to-bottom
-  -- (0.2.55, Thaxtin's suggestion, Rose's arithmetic;
-  -- re-centred 1.0.1 when the tell-me tick came out):
-  -- title, subtitle and body as one group, their gaps
-  -- as they stood (26 title-to-subtitle, 28 subtitle-
-  -- to-body, tops to tops), centred in the open space
-  -- between the band's bottom edge (-66) and the button
-  -- row's top edge (-437 — buttons at bottom 44, 24
-  -- high, in a 505 dialog): open space 371; the group
-  -- measures 249 (26 + 28 + the body's 11 lines at
-  -- 14pt, ≈195); the slack 122 splits 61 above the
-  -- title and 61 below the body. Title top therefore
-  -- -127, subtitle -153, body -181, body bottom ≈-376.
-  -- The diamond that stood over the title in 0.2.53 is
-  -- out — it crowded the band and competed with the
-  -- spyglass; the drawn diamond's home is the panel's
-  -- section headings, where it stays. The bottom-
-  -- anchored buttons and tail do not move.
-  local title = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-  title:SetPoint("TOP", 0, -95)
-  title:SetText("Ideal Monster Observation Bank")
-  title:SetTextColor(0.83, 0.69, 0.22)
-
-  local open = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  open:SetPoint("TOP", 0, -121)
-  open:SetText("Welcome in — your IMOB bank is open.")
-  open:SetTextColor(1, 0.87, 0.60)
-
-  local body = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  body:SetPoint("TOPLEFT", 30, -149)
-  body:SetWidth(420)
-  body:SetJustifyH("LEFT")
-  body:SetTextColor(0.92, 0.90, 0.84)
-  -- One step larger (0.2.51, Thaxtin): the same face
-  -- GameFontNormal carries, raised 2 in height (12 to
-  -- 14), so the three short beats fill the dialog
-  -- instead of floating in it. Only the body grows —
-  -- title, subtitle, buttons and tail keep their sizes.
-  -- The bottom-anchored buttons leave the grown body a
-  -- clear run of the dialog's hollow.
-  local bodyFace, bodyHeight = body:GetFont()
-  if bodyFace and bodyHeight then body:SetFont(bodyFace, bodyHeight + 2) end
-  -- The short wording (0.2.49, Thaxtin's text cut — a
-  -- notification, not a tutorial; it supersedes the
-  -- 2026-12-14 wording on his word): three beats only.
-  -- The old fourth beat ("Collecting is always on — that
-  -- is your own IMOB bank...") folds into the third beat
-  -- here, so its separate fontstring is gone.
-  body:SetText(
-    "IMOB remembers the mobs you meet — what they cast, what they drop, where they live — and puts it on your tooltips before the next fight.\n\n" ..
-    "Sharing swaps those deposits with your group and guild, so your bank grows much faster — you can know a mob before you've ever met it.\n\n" ..
-    "IMOB collects mob facts only, never anything about you or your character. Collecting is always on. Sharing is your choice.")
-
-  -- Seed database choice (1.1.0, settled 2026-12-22): pre-checked
-  -- — the seed only receives, so it starts ON (sharing, which
-  -- gives, stays the buttons' opt-in below). Either button applies
-  -- the tick exactly as it stands; unchecking starts the player
-  -- empty. The reading block re-centred up (title -95, subtitle
-  -- -121, body -149) so tick and explanation sit in the open
-  -- space with the same slack above the title as below the
-  -- explanation; settled title/subtitle/body/buttons/tail text
-  -- byte-untouched.
-  local dbCheck = CreateFrame("CheckButton", nil, intro, "UICheckButtonTemplate")
-  dbCheck:SetSize(22, 22)
-  dbCheck:SetPoint("TOPLEFT", 30, -356)
-  dbCheck:SetChecked(DB.settings.useDatabase and true or false)
-  local dbLabel = intro:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  dbLabel:SetPoint("LEFT", dbCheck, "RIGHT", 2, 0)
-  dbLabel:SetText("Start with the mob database")
-  dbLabel:SetTextColor(0.92, 0.90, 0.84)
-  local dbNote = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  dbNote:SetPoint("TOPLEFT", 54, -382)
-  dbNote:SetWidth(396)
-  dbNote:SetJustifyH("LEFT")
-  dbNote:SetTextColor(0.92, 0.90, 0.84)
-  dbNote:SetText("Over a thousand mobs already seen in WoW Forever — what they are, what they cast, what they drop. Uncheck this to start empty and learn every mob yourself.")
-  intro.dbCheck = dbCheck
-
-  -- Both buttons are the house kit — HouseButton, the
-  -- panel's own button construction — labels verbatim.
-  local shareBtn = HouseButton(intro, "Share my deposits", 170)
-  shareBtn:SetPoint("BOTTOMLEFT", 45, 44)
-  shareBtn:SetScript("OnClick", function()
-    DB.settings.share = true
-    DB.settings.useDatabase = dbCheck:GetChecked() and true or false
-    if DB.settings.useDatabase then LoadSeedDatabase() end
-    if not introRevisit then DB.settings.seenIntro = true end
-    intro:Hide()
-    Print("sharing is ON — your IMOB bank will swap deposits with group and guild members running IMOB.")
-  end)
-  local privBtn = HouseButton(intro, "Keep my IMOB bank private", 195)
-  privBtn:SetPoint("BOTTOMRIGHT", -45, 44)
-  privBtn:SetScript("OnClick", function()
-    DB.settings.share = false
-    DB.settings.useDatabase = dbCheck:GetChecked() and true or false
-    if DB.settings.useDatabase then LoadSeedDatabase() end
-    if not introRevisit then DB.settings.seenIntro = true end
-    intro:Hide()
-    Print("sharing is OFF — your IMOB bank still fills from your own play. You can change this any time with /imob.")
-  end)
-
-  local teaser = intro:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  teaser:SetPoint("BOTTOM", 0, 22)
-  intro.teaser = teaser
-  RefreshIntroTeaser()
-  teaser:SetTextColor(0.92, 0.90, 0.84)
-end
-
--- /imob popup (0.2.48): reopen the sharing pop-up on demand,
--- as a live dialog, whatever seenIntro says.
-local function ShowPopupRevisit()
-  introRevisit = true
-  ShowIntro(true)
-end
-
--- ------------------------------------------------------------------
 -- Minimap button (hand-rolled, IDLE/IRS pattern; created at
 -- PLAYER_LOGIN, never at file scope). Spyglass icon — the settled
 -- glyph: the button speaks for what the addon does while you play
@@ -3504,6 +3398,18 @@ local function StatsLines()
   return mobs, zones
 end
 
+-- Readout (shared, 1.1.7): ONE builder for the Titan
+-- button and the standalone bar — mirror surfaces, same
+-- words from the same source, never a separate bar
+-- invention. Number only (Thaxtin, 2026-12-30): smaller
+-- footprint in the strip, and the shared tooltip already
+-- states what the number counts. Returns Titan's pair
+-- (label, value); the bar concatenates them.
+local function ReadoutText()
+  local mobs = StatsLines()
+  return "IMOB: ", string.format("%d", mobs)
+end
+
 -- Button tooltip colours ride inside the shared lines (rule
 -- 2026-12-24: identical on minimap and Titan; Titan renders plain
 -- text in its own gold, so per-surface AddLine colours could never
@@ -3518,37 +3424,359 @@ local function TooltipInfoLines()
   }
 end
 
+-- Stay-hover tooltips (Thaxtin, 2026-12-30; SOP section
+-- 29): a tooltip stays up while the mouse hovers its
+-- surface -- no timeout, no fade -- and leaves with the
+-- mouse. ClearLines first on every build. A throttled
+-- watcher re-asserts it while the hover lasts, never
+-- steals GameTooltip from another owner, and never
+-- resurrects it after a right-click menu suppressed it
+-- (HideHoverTooltips sets the flag; next OnEnter clears
+-- it). Copied: IDATA Core.lua HoverTooltip + Broker.lua
+-- HideHoverTooltips verbatim in mechanism (ClearLines
+-- first as ITIME Surfaces.lua), adapted only namespace.
+local tooltipSuppressed = false
+local function HideHoverTooltips()
+  tooltipSuppressed = true
+  for _, name in ipairs({ "TitanPanelTooltip",
+      "GameTooltip" }) do
+    local tip = _G[name]
+    if tip and type(tip.Hide) == "function" then
+      pcall(tip.Hide, tip)
+    end
+  end
+end
+local function HoverTooltip(frame, anchor, build)
+  local hovered, acc = false, 0
+  local watcher = CreateFrame("Frame")
+  watcher:Hide()
+  local function owner()
+    if not GameTooltip or not GameTooltip.GetOwner then
+      return nil
+    end
+    local ok, o = pcall(GameTooltip.GetOwner, GameTooltip)
+    return ok and o or nil
+  end
+  local function show()
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(frame, anchor)
+    if type(GameTooltip.ClearLines) == "function" then
+      GameTooltip:ClearLines()
+    end
+    build(GameTooltip)
+    if GameTooltip.SetAlpha then
+      GameTooltip:SetAlpha(1)
+    end
+    GameTooltip:Show()
+  end
+  local function leave()
+    hovered = false
+    watcher:Hide()
+    if GameTooltip and owner() == frame then
+      GameTooltip:Hide()
+    end
+  end
+  watcher:SetScript("OnUpdate", function(_, elapsed)
+    if not hovered then watcher:Hide() return end
+    acc = acc + (elapsed or 0)
+    if acc < 0.2 then return end
+    acc = 0
+    if tooltipSuppressed then return end
+    if frame.IsMouseOver then
+      local ok, over = pcall(frame.IsMouseOver, frame)
+      if ok and over == false
+        and not (issecretvalue and issecretvalue(over)) then
+        leave()
+        return
+      end
+    end
+    local o = owner()
+    if o == frame then
+      local shown = GameTooltip.IsShown
+        and GameTooltip:IsShown()
+      local alpha = GameTooltip.GetAlpha
+        and GameTooltip:GetAlpha() or 1
+      if not shown or (type(alpha) == "number"
+          and alpha < 0.99) then
+        if GameTooltip.SetAlpha then
+          GameTooltip:SetAlpha(1)
+        end
+        GameTooltip:Show()
+      end
+    elseif o == nil then
+      show()
+    end
+  end)
+  frame:SetScript("OnEnter", function()
+    hovered = true
+    tooltipSuppressed = false
+    acc = 0
+    show()
+    watcher:Show()
+  end)
+  frame:SetScript("OnLeave", leave)
+end
+
 -- The right-click menu entries (1.1.1, Thaxtin 2026-12-24): the
--- behaviour ticks only, exact panel labels, cream. NO open
--- entry — left click already toggles the panel. Checked state
--- reads the store at menu-open time.
-local MENU_CREAM = "|cffebe6d6"
-local function AddOptionsEntries()
-  local info = UIDropDownMenu_CreateInfo()
-  info.text = MENU_CREAM .. "Share my deposits with group and guild|r"
-  info.checked = DB.settings.share and true or false
-  info.func = function() FlipShare() end
-  UIDropDownMenu_AddButton(info)
-  info = UIDropDownMenu_CreateInfo()
-  info.text = MENU_CREAM .. "Use the mob database|r"
-  info.checked = DB.settings.useDatabase and true or false
-  info.func = function() FlipDatabase() end
-  UIDropDownMenu_AddButton(info)
-  info = UIDropDownMenu_CreateInfo()
-  info.text = MENU_CREAM .. "Compact loot|r"
-  info.checked = DB.settings.tt.compactLoot ~= false
-  info.func = function() FlipCompactLoot() end
-  UIDropDownMenu_AddButton(info)
-  info = UIDropDownMenu_CreateInfo()
-  info.text = MENU_CREAM .. "Skinnable|r"
-  info.checked = DB.settings.tt.skin ~= false
-  info.func = function() FlipSkin() end
-  UIDropDownMenu_AddButton(info)
-  info = UIDropDownMenu_CreateInfo()
-  info.text = MENU_CREAM .. "Tameable, and its pet ability|r"
-  info.checked = DB.settings.tt.beast and true or false
-  info.func = function() FlipBeast() end
-  UIDropDownMenu_AddButton(info)
+-- behaviour ticks only, exact panel labels. NO open entry — left
+-- click already toggles the panel. Checked state reads the store
+-- at menu-open time. Options base shape copied from IGROW
+-- Minimap.lua BuildMenuTable: a plain entry table
+-- ({ text, isTitle, notCheckable, isSeparator, checked, func })
+-- rendered by the house family menu below, never the client's
+-- stock dropdown (which times out / closes on its own clock).
+local function OptionsEntries()
+  local entries = {}
+  local function tick(text, checked, func)
+    entries[#entries + 1] = { text = text,
+      checked = checked and true or false, func = func }
+  end
+  tick("Share my deposits with group and guild",
+    DB.settings.share, function() FlipShare() end)
+  tick("Use the mob database", DB.settings.useDatabase,
+    function() FlipDatabase() end)
+  tick("Compact loot", DB.settings.tt.compactLoot ~= false,
+    function() FlipCompactLoot() end)
+  tick("Skinnable", DB.settings.tt.skin ~= false,
+    function() FlipSkin() end)
+  tick("Tameable, and its pet ability", DB.settings.tt.beast,
+    function() FlipBeast() end)
+  tick("Show bar", DB.settings.showBar ~= false,
+    function() FlipShowBar() end)
+  tick("Snap to other Ideal bars", DB.settings.barSnap ~= false,
+    function() FlipBarSnap() end)
+  -- Lock bar tick (SOP section 28 Option B, IDATA
+  -- mirror-menu order: after Snap): locked bar cannot
+  -- be dragged or broken loose; clicks/menus still work.
+  tick("Lock bar", DB.settings.barLocked == true,
+    function() FlipBarLocked() end)
+  return entries
+end
+
+-- What-to-show page (1.1.7-T): all 17 tooltip ticks, panel
+-- order and labels verbatim; keepShownOnClick so several can
+-- flip in one visit (house menu re-renders fresh checked
+-- state and stands). Rendered by the same family menu.
+local function WhatToShowEntries()
+  local entries = {
+    { text = "What the mob tooltip shows", isTitle = true,
+      notCheckable = true },
+  }
+  for _, item in ipairs(TT_BOXES) do
+    local key = item[1]
+    entries[#entries + 1] = { text = item[2],
+      checked = DB.settings.tt[key] and true or false,
+      keepShownOnClick = true,
+      func = function() FlipTT(key) end }
+  end
+  return entries
+end
+
+-- All three menus read the same (SOP section 28, Thaxtin
+-- 2026-12-30): minimap, bar and Titan right-click menus
+-- identical list/order -- title, behaviour ticks, separator,
+-- Show Icon / Show Label Text / Show Colored Text, Hide.
+-- Titan builds its copy with Titan helpers + control vars
+-- (placement entries excluded from the mirror); minimap and
+-- bar share this entry table. Display ticks drive the bar's
+-- readout dress from any surface; Hide hides the surface
+-- clicked (minimap button / bar / Titan plugin).
+local function MenuEntries(hideFunc, anchor)
+  local entries = {
+    { text = "Ideal Monster Observation Bank", isTitle = true,
+      notCheckable = true },
+  }
+  for _, e in ipairs(OptionsEntries()) do
+    entries[#entries + 1] = e
+  end
+  entries[#entries + 1] = {
+    text = "What the mob tooltip shows", notCheckable = true,
+    hasArrow = true, menuList = "IMOB_WHAT_TO_SHOW",
+  }
+  entries[#entries + 1] = { text = "", isSeparator = true,
+    disabled = true, notCheckable = true }
+  local function tick(label, key)
+    entries[#entries + 1] = { text = label,
+      checked = DB.settings[key] ~= false,
+      func = function()
+        DB.settings[key] = not (DB.settings[key] ~= false)
+        if NS.RefreshBarText then NS.RefreshBarText() end
+      end }
+  end
+  tick("Show Icon", "barShowIcon")
+  tick("Show Label Text", "barShowLabel")
+  tick("Show Colored Text", "barShowColored")
+  entries[#entries + 1] = { text = "Hide",
+    notCheckable = true, func = hideFunc }
+  return entries
+end
+
+-- Right-click menu: SOP default tick lines -- Blizzard
+-- UIDropDownMenu, proven family-wide (plumbing index:
+-- "Blizzard UIDropDownMenu right-click menus are proven
+-- family-wide"); IGROW house-menu dress was wrong here
+-- (Thaxtin/HQ 2026-12-30). Copied: IDATA Broker.lua
+-- ToggleBrokerMenu + WatchMenu + DressMenuBackdrop,
+-- adapted names only: cream entries, gold isTitle,
+-- isNotRadio default tick lines, ticks
+-- keepShownOnClick, actions close, solid dark
+-- MenuBackdrop, no timeout while mouse over menu or
+-- anchor (watcher closes once gone from both).
+-- IGROW behaviour, stock look (Thaxtin/HQ 2026-12-30,
+-- menus timing out live): IGROW's house menu has no
+-- timer at all -- its OnUpdate watcher is the only
+-- closer. The stock list carries Blizzard's own
+-- counting (button/list OnLeave starts a ~2s
+-- showTimer, OnEnter stops it), so mouse resting on
+-- the anchor, or leaving a row back onto the anchor,
+-- timed the menu out under the watcher. The watcher
+-- therefore stops Blizzard's counting on every shown
+-- list each tick; the watcher alone closes the menu,
+-- once the mouse is gone from menu and anchor.
+-- What-to-show rides stock level-2 submenu
+-- (hasArrow/menuList). Opening hides the hover tooltip;
+-- watcher clearing suppression lets it return on close
+-- while still hovered.
+local dropdown, menuWatcher, menuAnchor, menuHideFunc
+local DressMenuBackdrop
+local function HideMenu()
+  if type(_G.CloseDropDownMenus) == "function" then
+    pcall(_G.CloseDropDownMenus)
+  elseif type(_G.HideDropDownMenu) == "function" then
+    pcall(_G.HideDropDownMenu, 1)
+  end
+  tooltipSuppressed = false
+end
+local function MouseOver(frame)
+  if not frame or type(frame.IsMouseOver) ~= "function" then
+    return nil
+  end
+  local ok, over = pcall(frame.IsMouseOver, frame)
+  if ok and type(over) == "boolean" then return over end
+  return nil
+end
+local function StopMenuCounting(list)
+  if type(_G.UIDropDownMenu_StopCounting) == "function" then
+    pcall(_G.UIDropDownMenu_StopCounting, list)
+  end
+  -- Belt: StopCounting clears isCounting on the root
+  -- list only; clearing both fields on every shown
+  -- list leaves the stock OnUpdate nothing to count
+  -- (OnShow resets showTimer the same way).
+  list.isCounting = nil
+  list.showTimer = nil
+end
+local function WatchMenu(anchor)
+  menuAnchor = anchor
+  if not menuWatcher then
+    menuWatcher = CreateFrame("Frame")
+    local acc = 0
+    menuWatcher:SetScript("OnUpdate", function(self, elapsed)
+      acc = acc + (elapsed or 0)
+      if acc < 0.1 then return end
+      acc = 0
+      -- Submenu lists count as the menu (tooltip-hints
+      -- sweep 2026-12-30): What-to-show opens
+      -- DropDownList2 beside list 1, and watching list 1
+      -- alone closed the whole menu the moment the mouse
+      -- crossed into the submenu.
+      local anyShown, anyOver = false, false
+      for level = 1, 3 do
+        local list = _G["DropDownList" .. level]
+        if list and list.IsShown and list:IsShown() then
+          anyShown = true
+          StopMenuCounting(list)
+          if MouseOver(list) ~= false then
+            anyOver = true
+          end
+          if list.SetAlpha then list:SetAlpha(1) end
+        end
+      end
+      if not anyShown then
+        self:Hide()
+        tooltipSuppressed = false
+        return
+      end
+      DressMenuBackdrop()
+      if not anyOver
+          and MouseOver(menuAnchor) == false then
+        self:Hide()
+        HideMenu()
+      end
+    end)
+  end
+  menuWatcher:Show()
+end
+DressMenuBackdrop = function()
+  -- Every shown list wears the dress, submenu included
+  -- (it is created on hover, after ToggleMenu ran, so
+  -- the watcher re-dresses each tick; each list keeps
+  -- its own original colour for restore-on-hide).
+  for level = 1, 3 do
+    local list = _G["DropDownList" .. level]
+    local bg = list and list.MenuBackdrop
+    if bg and bg.SetBackdropColor then
+      if not list._imobBackdropOrig then
+        list._imobBackdropOrig = { bg:GetBackdropColor() }
+        list:HookScript("OnHide", function(self)
+          local o = self._imobBackdropOrig
+          if o and bg.SetBackdropColor then
+            bg:SetBackdropColor(o[1], o[2], o[3], o[4])
+          end
+        end)
+      end
+      bg:SetBackdropColor(0.04, 0.04, 0.04, 0.97)
+    end
+  end
+end
+local function ToggleMenu(hideFunc, anchor)
+  HideHoverTooltips()
+  menuHideFunc = hideFunc
+  if not dropdown then
+    dropdown = CreateFrame("Frame",
+      "IdealMonsterObservationBankMenu", UIParent,
+      "UIDropDownMenuTemplate")
+  end
+  UIDropDownMenu_Initialize(dropdown,
+    function(_, level, menuList)
+      local entries
+      if level == 2
+          and menuList == "IMOB_WHAT_TO_SHOW" then
+        entries = WhatToShowEntries()
+      elseif level == 1 then
+        entries = MenuEntries(menuHideFunc, anchor)
+      else
+        return
+      end
+      NS._menuEntries = entries
+      for _, entry in ipairs(entries) do
+        local info = UIDropDownMenu_CreateInfo()
+        info.text = (entry.isTitle or entry.isSeparator)
+          and entry.text
+          or "|cffebe6d6" .. entry.text .. "|r"
+        info.checked = entry.checked
+        info.isTitle = entry.isTitle or nil
+        info.disabled = entry.isSeparator or nil
+        info.notCheckable = entry.notCheckable or nil
+        info.hasArrow = entry.hasArrow or nil
+        info.menuList = entry.menuList
+        info.isNotRadio = true
+        info.keepShownOnClick =
+          (entry.keepShownOnClick
+            or not entry.notCheckable) or nil
+        local e = entry
+        info.func = function()
+          if e.func then e.func() end
+        end
+        UIDropDownMenu_AddButton(info, level)
+      end
+    end, "MENU")
+  ToggleDropDownMenu(1, nil, dropdown, anchor, 0, 0)
+  if _G.DropDownList1 then
+    StopMenuCounting(_G.DropDownList1)
+  end
+  DressMenuBackdrop()
+  WatchMenu(anchor)
 end
 
 local function CreateMinimapButton()
@@ -3585,7 +3813,9 @@ local function CreateMinimapButton()
 
   local function PlaceButton()
     local angle = DB.settings.angle
-    if type(angle) ~= "number" then angle = 205 end
+    if type(angle) ~= "number" or angle ~= angle then
+      angle = 205
+    end
     local rad = math.rad(angle)
     local radius = (Minimap:GetWidth() or 0) / 2
     if radius <= 0 then radius = 80 end
@@ -3594,7 +3824,7 @@ local function CreateMinimapButton()
   end
   btn.Place = PlaceButton
 
-  btn:SetScript("OnDragStart", function(self) self.dragging = true end)
+  btn:SetScript("OnDragStart", function(self) self.dragging = true; self.dragMoved = false end)
   btn:SetScript("OnDragStop", function(self) self.dragging = false end)
   btn:SetScript("OnUpdate", function(self)
     if not self.dragging then return end
@@ -3602,60 +3832,41 @@ local function CreateMinimapButton()
     local cx, cy = GetCursorPosition()
     local scale = Minimap:GetEffectiveScale()
     cx, cy = cx / scale, cy / scale
-    DB.settings.angle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
+    local newAngle = math.deg((math.atan2 or math.atan)(cy - my, cx - mx))
+    local diff = math.abs(newAngle - (DB.settings.angle or newAngle)) % 360
+    if diff > 180 then diff = 360 - diff end
+    if diff > 1 then self.dragMoved = true end
+    DB.settings.angle = newAngle
     PlaceButton()
   end)
-  -- Right-click menu (1.1.1, Thaxtin 2026-12-24, superseding the
-  -- 0.2.46 empty-menu exception): the two behaviour ticks, no open
-  -- entry (left click toggles the panel), no hide entry (the panel
-  -- tick is the minimap button's only hide). Construction on the
-  -- peer-proven UIDropDownMenu pattern (IDLE); family dress —
-  -- cream entries, solid dark background on our own menu.
-  local minimapMenu
+  -- Right-click menu: SOP default stock dropdown tick
+  -- lines (ToggleMenu above); no open entry (left click
+  -- toggles the panel), Hide per SOP section 28.
   local function ToggleMinimapMenu()
-    if not minimapMenu then
-      minimapMenu = CreateFrame("Frame", "IdealMonsterObservationBankMinimapMenu", UIParent, "UIDropDownMenuTemplate")
-      UIDropDownMenu_Initialize(minimapMenu, function()
-        AddOptionsEntries()
-      end)
-    end
-    ToggleDropDownMenu(1, nil, minimapMenu, btn, 0, 0)
-    -- Solid dark background, house edge (guarded: the dropdown
-    -- list frame is the client's, dress only if it is there).
-    -- DropDownList1 itself carries no BackdropTemplate
-    -- (UIDropDownListTemplate, client source) — dressing it
-    -- directly silently no-ops. Its MenuBackdrop child does the
-    -- painting, via TooltipBackdropTemplateMixin:SetBackdropColor
-    -- (ITCH family lesson, HQ relay 2026-12-24).
-    local list = _G.DropDownList1
-    local backdrop = list and list.MenuBackdrop
-    if backdrop and backdrop.SetBackdropColor then
-      pcall(backdrop.SetBackdropColor, backdrop, 0.04, 0.04, 0.04, 0.97)
-    end
-    if backdrop and backdrop.SetBackdropBorderColor then
-      pcall(backdrop.SetBackdropBorderColor, backdrop,
-        HOUSE_EDGE[1], HOUSE_EDGE[2], HOUSE_EDGE[3], 1)
-    end
+    ToggleMenu(function()
+      DB.settings.showMinimap = false
+      ApplyMinimapVisibility()
+      SyncPanelChecks()
+    end, btn)
   end
   btn:SetScript("OnClick", function(self, button)
     if button == "RightButton" then
-      GameTooltip:Hide()
+      HideHoverTooltips()
       ToggleMinimapMenu()
-    elseif button == "LeftButton" then TogglePanel() end
-  end)
-  btn:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    GameTooltip:SetText("IMOB " .. (GetVersion() or ""), 1, 0.82, 0)
-    for _, ln in ipairs(TooltipInfoLines()) do
-      GameTooltip:AddLine(ln, 1, 1, 1, true)
+    elseif button == "LeftButton" then
+      if self.dragMoved then self.dragMoved = false else TogglePanel() end
     end
-    GameTooltip:AddLine(" ", 1, 1, 1, true)
-    GameTooltip:AddLine(TIP_CLICK .. "Left click: toggle panel|r", 1, 1, 1, true)
-    GameTooltip:AddLine(TIP_CLICK .. "Left click and hold: drag|r", 1, 1, 1, true)
-    GameTooltip:AddLine(TIP_CLICK .. "Right click: Options|r", 1, 1, 1, true)
-    GameTooltip:Show()
   end)
-  btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  HoverTooltip(btn, "ANCHOR_LEFT", function(tooltip)
+    tooltip:AddLine("IMOB " .. (GetVersion() or ""), 1, 0.82, 0)
+    for _, ln in ipairs(TooltipInfoLines()) do
+      tooltip:AddLine(ln, 1, 1, 1, true)
+    end
+    tooltip:AddLine(" ", 1, 1, 1, true)
+    tooltip:AddLine(TIP_CLICK .. "Left click: toggle panel|r", 1, 1, 1, true)
+    tooltip:AddLine(TIP_CLICK .. "Left click and hold: drag|r", 1, 1, 1, true)
+    tooltip:AddLine(TIP_CLICK .. "Right click: Options|r", 1, 1, 1, true)
+  end)
 
   ApplyMinimapVisibility = function()
     if not minimapBtn then return end
@@ -3686,6 +3897,19 @@ NS.FlipDatabase = FlipDatabase
 NS.FlipCompactLoot = FlipCompactLoot
 NS.FlipSkin = FlipSkin
 NS.FlipBeast = FlipBeast
+NS.FlipShowBar = FlipShowBar
+NS.FlipBarSnap = FlipBarSnap
+NS.FlipBarLocked = FlipBarLocked
+NS.SetBarLocked = SetBarLocked
+NS.OptionsEntries = OptionsEntries
+NS.MenuEntries = MenuEntries
+NS.ToggleMenu = ToggleMenu
+NS.HideMenu = HideMenu
+NS.FlipTT = FlipTT
+NS.TTBoxes = TT_BOXES
+NS.ReadoutText = ReadoutText
+NS.HoverTooltip = HoverTooltip
+NS.HideHoverTooltips = HideHoverTooltips
 NS.DisplayRecord = DisplayRecord
 NS.DatabaseAdditions = DatabaseAdditions
 
@@ -3732,10 +3956,6 @@ ev:SetScript("OnUpdate", function(self, elapsed)
     guildSyncAt = nil
     if IsInGuild and IsInGuild() then QueueSync("GUILD") end
   end
-  if introShowAt and GetTime and GetTime() >= introShowAt then
-    introShowAt = nil
-    if not DB.settings.seenIntro then ShowIntro() end
-  end
 end)
 
 ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
@@ -3777,18 +3997,10 @@ ev:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
       pcall(RegisterAddonMessagePrefix, PREFIX)
     end
     CreateMinimapButton()
+    if NS.InitBar then NS.InitBar() end
     lastGroupSize = (GetNumGroupMembers and GetNumGroupMembers()) or 0
     if DB.settings.share and IsInGuild and IsInGuild() then
       guildSyncAt = (GetTime and GetTime() or 0) + 10
-    end
-    -- 0.2.11: the intro is shown on a short delay, not inside the
-    -- login event — the 0.2.10 log proved the frame is built at
-    -- login and is NOT SHOWN three seconds later, every login, so
-    -- something in the world-entry settle closes it (it sits in
-    -- UISpecialFrames). Five seconds past login the world has
-    -- settled; the intro-shown note verifies the fix.
-    if not DB.settings.seenIntro then
-      introShowAt = (GetTime and GetTime() or 0) + 5
     end
 
   elseif event == "PLAYER_TARGET_CHANGED" then
@@ -3869,6 +4081,9 @@ SlashCmdList["IDEALMONSTEROBSERVATIONBANK"] = function(msg)
     TogglePanel("about")
   elseif string.find(msg, "news", 1, true) then
     TogglePanel("news")
+  elseif string.find(msg, "bar", 1, true) then
+    EnsureDB()
+    FlipShowBar()
   elseif string.find(msg, "share", 1, true) then
     EnsureDB()
     if string.find(msg, "off", 1, true) then
@@ -3879,8 +4094,6 @@ SlashCmdList["IDEALMONSTEROBSERVATIONBANK"] = function(msg)
       DB.settings.share = not DB.settings.share
     end
     Print("sharing is " .. (DB.settings.share and "ON" or "OFF") .. ".")
-  elseif string.find(msg, "popup", 1, true) then
-    ShowPopupRevisit()
   else
     TogglePanel()
   end

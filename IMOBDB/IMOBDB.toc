@@ -1,7 +1,0 @@
-## Interface: 16001
-## Title: IMOBDB
-## Notes: The IMOB starter mob database — over a thousand mobs already seen in WoW Forever. Loaded by IMOB only when the mob database is switched on.
-## Author: Thaxtin
-## Version: 1.1.4
-## LoadOnDemand: 1
-IMOBDB.lua
