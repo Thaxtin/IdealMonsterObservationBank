@@ -25,8 +25,9 @@ local TITAN_ID = "IdealMonsterObservationBank"
 local titanButton = nil
 
 local function TitanButtonText()
-  local mobs = NS.StatsLines()
-  return "IMOB: ", string.format("%d mobs banked", mobs)
+  -- The core's shared readout builder — the standalone bar
+  -- calls the same function, so both surfaces read alike.
+  return NS.ReadoutText()
 end
 
 local function TitanTooltipText()
@@ -102,7 +103,27 @@ end
 -- cream — NO open entry, left click already toggles the panel.
 -- Titan's standard block rides under our ticks; the hosted menu
 -- background is Titan's own (flagged gap, accepted).
-local function TitanPrepareMenu()
+local function TitanPrepareMenu(_, level, menuList)
+  -- What-to-show submenu level 2 (1.1.7-T): same 17 ticks,
+  -- same order/labels as bar/minimap (core TT_BOXES).
+  if level == 2 and menuList == "IMOB_WHAT_TO_SHOW" then
+    if type(TitanPanelRightClickMenu_AddButton) == "function"
+      and NS.TTBoxes then
+      local db = NS.GetDB and NS.GetDB() or nil
+      local tt = (type(db) == "table" and type(db.settings) == "table"
+        and type(db.settings.tt) == "table") and db.settings.tt or {}
+      for _, item in ipairs(NS.TTBoxes) do
+        local key = item[1]
+        local info = {}
+        info.text = "|cffebe6d6" .. item[2] .. "|r"
+        info.checked = tt[key] and true or false
+        info.keepShownOnClick = true
+        info.func = function() if NS.FlipTT then NS.FlipTT(key) end end
+        pcall(TitanPanelRightClickMenu_AddButton, info, 2)
+      end
+    end
+    return
+  end
   if type(TitanPanelRightClickMenu_AddTitle) == "function" then
     TitanPanelRightClickMenu_AddTitle("Ideal Monster Observation Bank")
   end
@@ -134,6 +155,29 @@ local function TitanPrepareMenu()
     info.text = "|cffebe6d6Tameable, and its pet ability|r"
     info.checked = type(settings.tt) == "table" and settings.tt.beast and true or false
     info.func = function() if NS.FlipBeast then NS.FlipBeast() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Show bar|r"
+    info.checked = settings.showBar ~= false
+    info.func = function() if NS.FlipShowBar then NS.FlipShowBar() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6Snap to other Ideal bars|r"
+    info.checked = settings.barSnap ~= false
+    info.func = function() if NS.FlipBarSnap then NS.FlipBarSnap() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    -- Lock bar tick (SOP section 28 Option B): mirrors
+    -- the shared core builder, after Snap.
+    info = {}
+    info.text = "|cffebe6d6Lock bar|r"
+    info.checked = settings.barLocked == true
+    info.func = function() if NS.FlipBarLocked then NS.FlipBarLocked() end end
+    pcall(TitanPanelRightClickMenu_AddButton, info)
+    info = {}
+    info.text = "|cffebe6d6What the mob tooltip shows|r"
+    info.notCheckable = true
+    info.hasArrow = true
+    info.menuList = "IMOB_WHAT_TO_SHOW"
     pcall(TitanPanelRightClickMenu_AddButton, info)
   end
   if type(TitanPanelRightClickMenu_AddControlVars) == "function" then
@@ -203,13 +247,17 @@ local function CreateTitanButton()
         -- The pre-0.2.20 branch preferred an AddContextMenu call
         -- handed an EMPTY prepare function and returned — the
         -- active half of why no menu ever opened.
-        local titanTooltip = TitanPanelTooltip
-        if titanTooltip and type(titanTooltip.Hide) == "function" then
-          titanTooltip:Hide()
-        end
-        local gameTooltip = GameTooltip
-        if gameTooltip and type(gameTooltip.Hide) == "function" then
-          gameTooltip:Hide()
+        if NS.HideHoverTooltips then
+          NS.HideHoverTooltips()
+        else
+          local titanTooltip = TitanPanelTooltip
+          if titanTooltip and type(titanTooltip.Hide) == "function" then
+            titanTooltip:Hide()
+          end
+          local gameTooltip = GameTooltip
+          if gameTooltip and type(gameTooltip.Hide) == "function" then
+            gameTooltip:Hide()
+          end
         end
         local toggle = TitanPanelRightClickMenu_Toggle
         if type(toggle) == "function" then toggle(self) end
